@@ -1,0 +1,45 @@
+<!doctype html>
+<!DOCTYPE html>
+
+<!DOCTYPE html>
+
+<html class="no-js" lang="en">
+<head>
+<meta charset="utf-8"/><meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Register Customer — VeloraGate</title>
+<link href="{{ url_for('static', filename='css/styles.css') }}" rel="stylesheet"/>
+<link href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css" rel="stylesheet"/>
+</head>
+<body class="auth-body" data-home-url="{{ url_for('home') }}"><div class="flash-stack">{% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}{% for category, message in messages %}<div class="flash-message {{ category }}">{{ message }}</div>{% endfor %}{% endif %}{% endwith %}</div>
+<main class="auth-shell">
+<section class="auth-visual">
+<img alt="VeloraGate" class="auth-brand" src="{{ url_for('static', filename='assets/veloragate-logo.svg') }}"/>
+<div aria-hidden="true" class="auth-art"><div class="security-orbit"><span class="orbit-node n1"></span><span class="orbit-node n2"></span><span class="orbit-node n3"></span></div></div>
+<div class="auth-copy">
+<h1>Create your secure payment identity.</h1>
+<p>Register as a VeloraGate customer to access hosted merchant payments, transaction history and risk-based transaction verification.</p>
+<div class="auth-trust"><span class="trust-item"><i data-lucide="user-check"></i> Personal profile</span><span class="trust-item"><i data-lucide="history"></i> Payment history</span><span class="trust-item"><i data-lucide="shield"></i> OTP when required</span></div>
+</div>
+<p class="small" style="color:#718198">Create a customer account to access VeloraGate payment services.</p>
+</section>
+<section class="auth-card-wrap">
+<div class="auth-card" style="max-width:590px">
+<h2>Create customer account</h2>
+<p>Set up your personal VeloraGate profile.</p>
+<form action="{{ url_for('register_customer') }}" method="post">
+<div class="form-grid">
+<div class="form-field full"><label for="c-name">Full name</label><input class="input" id="c-name"/></div>
+<div class="form-field"><label for="c-email">Email address</label><input class="input" id="c-email" type="email"/></div>
+<div class="form-field"><label for="c-phone">Phone number</label><input class="input" id="c-phone"/></div>
+<div class="form-field"><label for="c-pass">Password</label><input class="input" id="c-pass" type="password"/><div class="password-meter"><span></span></div><span class="small muted">Strong password</span></div>
+<div class="form-field"><label for="c-confirm">Confirm password</label><input class="input" id="c-confirm" type="password"/></div>
+<label class="checkbox-row full"><input checked="" type="checkbox"/> I agree to the Terms of Service and Privacy Notice.</label>
+</div>
+<div class="auth-actions"><button class="btn btn-primary" type="submit">Create Account </button><a class="btn btn-secondary" href="{{ url_for('home') }}">Back to Login</a></div>
+</form>
+</div>
+</section>
+</main>
+<script src="https://unpkg.com/lucide@latest"></script><script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script><script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script><script src="https://unpkg.com/split-type"></script><script src="https://cdn.jsdelivr.net/npm/toastify-js"></script><script src="{{ url_for('static', filename='js/preview.js') }}"></script>
+</body>
+</html>

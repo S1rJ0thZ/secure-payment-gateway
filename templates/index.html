@@ -1,0 +1,274 @@
+<!doctype html>
+<!DOCTYPE html>
+
+<!DOCTYPE html>
+
+<html class="no-js" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<meta content="VeloraGate secure online payment gateway." name="description"/>
+<title>VeloraGate — Secure payments. Intelligent protection.</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="{{ url_for('static', filename='css/homepage.css') }}" rel="stylesheet"/>
+</head>
+<body data-home-url="{{ url_for('home') }}"><div class="flash-stack">{% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}{% for category, message in messages %}<div class="flash-message {{ category }}">{{ message }}</div>{% endfor %}{% endif %}{% endwith %}</div>
+<div aria-hidden="true" class="noise"></div>
+<div aria-hidden="true" class="page-progress"><span></span></div>
+<header class="site-header" id="top">
+<a aria-label="VeloraGate home" class="brand" href="#top">
+<span aria-hidden="true" class="brand-mark">
+<svg role="img" viewbox="0 0 48 48"><path d="M24 4 40 10v11c0 10-6.6 18.2-16 23C14.6 39.2 8 31 8 21V10l16-6Z" fill="none" stroke="currentColor" stroke-width="3"></path><path d="m15 17 9 16 9-16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.3"></path></svg>
+</span>
+<span>VeloraGate</span>
+</a>
+<nav aria-label="Primary navigation" class="desktop-nav">
+<a href="#how">How it works</a>
+<a href="#security">Security</a>
+<a href="#portals">Portals</a>
+<a href="#access">Access</a>
+</nav>
+<div class="header-actions">
+<a class="btn btn-ghost" href="#access">Login </a>
+<a class="btn btn-primary" href="#join">Get started </a>
+</div>
+<button aria-expanded="false" aria-label="Toggle navigation" class="mobile-menu"><i data-lucide="menu"></i></button>
+</header>
+<main>
+<!-- HERO -->
+<section aria-labelledby="hero-title" class="hero">
+<div aria-hidden="true" class="hero-glow hero-glow-a"></div>
+<div aria-hidden="true" class="hero-glow hero-glow-b"></div>
+<div aria-hidden="true" class="hero-grid"></div>
+<div class="hero-inner">
+<div class="hero-copy">
+<div class="eyebrow"><span class="eyebrow-dot"></span> Secure online payment gateway</div>
+<h1 id="hero-title">Secure payments.<br/><span>Intelligent protection.</span></h1>
+<p>VeloraGate brings merchants, customers and payment operations into one secure authorization flow — with intelligent fraud assessment, risk-based verification and accountable monitoring.</p>
+<div class="hero-actions">
+<a class="btn btn-primary btn-lg" href="#access">Access your portal <i data-lucide="arrow-right"></i></a>
+<a class="btn btn-outline btn-lg" href="#how"><i data-lucide="play"></i> See the payment flow</a>
+</div>
+<div class="trust-rail">
+<span><i data-lucide="shield-check"></i> Risk-based verification</span>
+<span><i data-lucide="activity"></i> Transaction monitoring</span>
+<span><i data-lucide="fingerprint"></i> Not available access</span>
+</div>
+</div>
+<div aria-label="Illustrative VeloraGate payment flow preview" class="hero-visual">
+<div class="orbit orbit-1"></div>
+<div class="orbit orbit-2"></div>
+<span class="orbit-dot dot-a"></span>
+<span class="orbit-dot dot-b"></span>
+<span class="orbit-dot dot-c"></span>
+<article class="float-card payment-card hero-card-a">
+<div class="card-kicker">Payment overview</div>
+<div class="amount">SGD 0.00</div>
+<div class="status-line"><span>Authorization</span><strong><i data-lucide="shield-check"></i> Ready</strong></div>
+<div class="mini-divider"></div>
+<div class="mini-row"><span>Reference</span><b>—</b></div>
+<div class="mini-row"><span>Merchant</span><b>Merchant</b></div>
+</article>
+<article class="float-card methods-card hero-card-b">
+<div class="card-kicker">Select payment method</div>
+<button class="method-row"><span class="bank-icon">A</span><span>Simulated Bank A</span><i data-lucide="check-circle-2"></i></button>
+<button class="method-row"><span class="bank-icon violet">B</span><span>Simulated Bank B</span><i data-lucide="circle"></i></button>
+<button class="method-row"><span class="bank-icon green">C</span><span>Simulated Bank C</span><i data-lucide="circle"></i></button>
+<div class="fake-continue">Continue </div>
+</article>
+<article class="float-card risk-card hero-card-c">
+<div class="risk-top"><span>Fraud assessment</span><span class="risk-live"><i></i> ACTIVE</span></div>
+<div class="risk-score"><strong>No assessment</strong><span>0 / 100</span></div>
+<div class="spark"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+</article>
+</div>
+</div>
+<a class="scroll-cue" href="#how"><span>Scroll to explore</span><i data-lucide="arrow-down"></i></a>
+</section>
+<!-- PINNED SCROLL STORY -->
+<section aria-labelledby="flow-title" class="flow-story" id="how">
+<div class="flow-sticky">
+<div class="flow-copy">
+<span class="section-number">01 / PAYMENT FLOW</span>
+<h2 id="flow-title">Watch every part of a payment<br/><span>fall into place.</span></h2>
+<p>The customer sees one clean checkout. Behind it, VeloraGate coordinates the merchant request, fraud assessment, verification and simulated bank authorization.</p>
+<div class="flow-progress"><span></span></div>
+</div>
+<div aria-label="Animated transaction pipeline" class="flow-stage">
+<div aria-hidden="true" class="flow-line"></div>
+<article class="flow-node node-request">
+<div class="node-icon"><i data-lucide="send"></i></div>
+<div><small>Merchant</small><h3>Payment request</h3><p>— · SGD 0.00</p></div>
+</article>
+<article class="flow-node node-checkout">
+<div class="node-icon blue"><i data-lucide="credit-card"></i></div>
+<div><small>Customer</small><h3>Hosted checkout</h3><p>Payment method selected</p></div>
+</article>
+<article class="flow-node node-risk">
+<div class="node-icon violet"><i data-lucide="scan-search"></i></div>
+<div><small>VeloraGate</small><h3>Fraud assessment</h3><p>ML score + supplementary rules</p></div>
+</article>
+<article class="flow-node node-bank">
+<div class="node-icon cyan"><i data-lucide="landmark"></i></div>
+<div><small>Provider</small><h3>Bank authorization</h3><p>Simulated Bank A</p></div>
+</article>
+<article class="flow-node node-result">
+<div class="node-icon green"><i data-lucide="badge-check"></i></div>
+<div><small>Result</small><h3>Authorized</h3><p>Merchant and customer updated</p></div>
+</article>
+<div class="flow-center">
+<span class="center-ring"></span>
+<span class="brand-mark compact"><svg viewbox="0 0 48 48"><path d="M24 4 40 10v11c0 10-6.6 18.2-16 23C14.6 39.2 8 31 8 21V10l16-6Z" fill="none" stroke="currentColor" stroke-width="3"></path><path d="m15 17 9 16 9-16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.3"></path></svg></span>
+<strong>VeloraGate</strong>
+<small>Secure orchestration</small>
+</div>
+</div>
+</div>
+</section>
+<!-- SECURITY -->
+<section aria-labelledby="security-title" class="security-section" id="security">
+<div class="section-shell">
+<div class="section-heading reveal-up">
+<span class="section-number">02 / SECURITY</span>
+<h2 id="security-title">Protection should feel invisible.<br/><span>Until you need it.</span></h2>
+<p>VeloraGate is designed so security decisions happen around the transaction without turning every payment into friction.</p>
+</div>
+<div class="security-grid">
+<article class="feature-panel">
+<div class="feature-top"><span class="feature-icon blue"><i data-lucide="brain-circuit"></i></span><span class="feature-index">01</span></div>
+<h3>Intelligent fraud assessment</h3>
+<p>Machine-learning risk scoring is complemented by supplementary fraud thresholds configured by system administrators.</p>
+<div class="feature-meta"><span>Risk score</span><strong>0.00</strong><span class="status low">N/A</span></div>
+<div></div>
+</article>
+<article class="feature-panel">
+<div class="feature-top"><span class="feature-icon violet"><i data-lucide="key-round"></i></span><span class="feature-index">02</span></div>
+<h3>Risk-based verification</h3>
+<p>High-risk transactions can trigger additional OTP verification before payment authorization continues.</p>
+<div aria-hidden="true" class="otp-mini"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span></div>
+<div></div>
+</article>
+<article class="feature-panel">
+<div class="feature-top"><span class="feature-icon green"><i data-lucide="scroll-text"></i></span><span class="feature-index">03</span></div>
+<h3>Accountable operations</h3>
+<p>Administrators can trace important user and administrative actions through read-only audit logs.</p>
+<div class="audit-mini"><i></i><i></i><i></i><i></i></div>
+<div></div>
+</article>
+</div>
+</div>
+</section>
+<!-- ROLE PORTALS -->
+<section aria-labelledby="portal-title" class="portal-section" id="portals">
+<div class="section-shell">
+<div class="portal-heading reveal-up">
+<span class="section-number">03 / ONE GATEWAY · THREE EXPERIENCES</span>
+<h2 id="portal-title">Built around the people<br/>who actually use it.</h2>
+</div>
+<div class="portal-cards reveal-stagger">
+<article class="portal-card customer">
+<div class="portal-visual">
+<span class="portal-icon"><i data-lucide="user-round"></i></span>
+<div class="portal-mini-ui"><span></span><span></span><span></span></div>
+</div>
+<div class="portal-copy">
+<span class="portal-label">CUSTOMER</span>
+<h3>Pay with confidence.</h3>
+<p>Select a payment method, complete additional verification when required and review previous transactions.</p>
+<div class="portal-tags"></div>
+<a href="#access">Access customer portal</a>
+</div>
+</article>
+<article class="portal-card merchant">
+<div class="portal-visual">
+<span class="portal-icon"><i data-lucide="store"></i></span>
+<div aria-hidden="true" class="merchant-chart"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+</div>
+<div class="portal-copy">
+<span class="portal-label">MERCHANT</span>
+<h3>Turn orders into payments.</h3>
+<p>Create payment sessions, integrate through API credentials and understand the status of every customer payment.</p>
+<div class="portal-tags"></div>
+<a href="#access">Access merchant portal</a>
+</div>
+</article>
+<article class="portal-card admin">
+<div class="portal-visual">
+<span class="portal-icon"><i data-lucide="shield-cog"></i></span>
+<div aria-hidden="true" class="risk-bars"><i></i><i></i><i></i></div>
+</div>
+<div class="portal-copy">
+<span class="portal-label">SYSTEM ADMIN</span>
+<h3>See the whole platform.</h3>
+<p>Oversee accounts, payment services, transactions, fraud thresholds, reports and audit activity from one operations console.</p>
+<div class="portal-tags"></div>
+<a href="#access">Access admin portal</a>
+</div>
+</article>
+</div>
+</div>
+</section>
+<!-- JOIN / REGISTRATION -->
+<section aria-labelledby="join-title" class="join-section" id="join">
+<div aria-hidden="true" class="join-orbit"></div>
+<div class="join-inner reveal-scale">
+<span class="section-number">04 / GET STARTED</span>
+<h2 id="join-title">Choose how you enter VeloraGate.</h2>
+<p>Customers can create a payment account. Merchants can register a business account for payment services and integration.</p>
+<div class="join-actions">
+<a class="join-card" href="{{ url_for('register_customer') }}">
+<span class="join-icon"><i data-lucide="user-plus"></i></span>
+<span><small>CUSTOMER</small><strong>Create customer account</strong></span>
+<i data-lucide="arrow-right"></i>
+</a>
+<a class="join-card" href="{{ url_for('register_merchant') }}">
+<span class="join-icon merchant"><i data-lucide="store"></i></span>
+<span><small>MERCHANT</small><strong>Register merchant business</strong></span>
+<i data-lucide="arrow-right"></i>
+</a>
+</div>
+</div>
+</section>
+<!-- LOGIN -->
+<section aria-labelledby="access-title" class="access-section" id="access">
+<div aria-hidden="true" class="access-background"></div>
+<div class="access-shell">
+<div class="access-copy reveal-left">
+<span class="section-number">05 / SECURE ACCESS</span>
+<h2 id="access-title">Your portal.<br/>Your role.<br/><span>One gateway.</span></h2>
+<p>Enter your registered email address and password to access your VeloraGate portal.</p>
+</div>
+<div class="login-card reveal-right">
+<div class="login-card-head">
+<span class="login-icon"><i data-lucide="shield-check"></i></span>
+<div><h3>Welcome back</h3><p>Access the appropriate VeloraGate portal.</p></div>
+</div>
+<form action="{{ url_for('login') }}" id="home-login-form" method="post">
+<label>Email address<input autocomplete="username" id="home-login-email" type="email"/></label>
+<label>Password<span class="password-wrap"><input autocomplete="current-password" id="home-login-password" type="password"/><button aria-label="Show password" class="password-toggle" type="button"><i data-lucide="eye"></i></button></span></label>
+<label class="remember"><input checked="" type="checkbox"/> Remember me on this device</label>
+<button class="btn btn-primary btn-login" type="submit">Login <i data-lucide="arrow-right"></i></button>
+</form>
+<div class="login-footer"><span>Need an account?</span><span><a href="{{ url_for('register_customer') }}">Customer </a><a href="{{ url_for('register_merchant') }}">Merchant </a></span></div>
+</div>
+</div>
+</section>
+</main>
+<footer class="site-footer">
+<a class="brand small-brand" href="#top"><span aria-hidden="true" class="brand-mark"><svg viewbox="0 0 48 48"><path d="M24 4 40 10v11c0 10-6.6 18.2-16 23C14.6 39.2 8 31 8 21V10l16-6Z" fill="none" stroke="currentColor" stroke-width="3"></path><path d="m15 17 9 16 9-16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.3"></path></svg></span><span>VeloraGate</span></a>
+<p>Online payment gateway using simulated banks and payment providers for testing and demonstration.</p>
+</footer>
+<div aria-hidden="true" class="mobile-drawer">
+<button aria-label="Close navigation" class="drawer-close"><i data-lucide="x"></i></button>
+<a href="#how">How it works</a><a href="#security">Security</a><a href="#portals">Portals</a><a href="#access">Access</a>
+</div>
+<div class="drawer-overlay"></div>
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+<script src="https://unpkg.com/split-type"></script>
+<script src="{{ url_for('static', filename='js/homepage.js') }}"></script>
+</body>
+</html>
