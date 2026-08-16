@@ -1,51 +1,27 @@
 # VeloraGate Flask Frontend
 
-This folder is a Flask-ready cleanup of the VeloraGate frontend.
-
-## Structure
-
-```text
-VeloraGate-Flask-Frontend/
-├── app.py
-├── requirements.txt
-├── templates/
-│   ├── index.html
-│   ├── register-customer.html
-│   ├── register-merchant.html
-│   ├── customer.html
-│   ├── merchant.html
-│   └── admin.html
-└── static/
-    ├── assets/
-    │   └── veloragate-logo.svg
-    ├── css/
-    │   ├── homepage.css
-    │   └── styles.css
-    └── js/
-        ├── homepage.js
-        └── preview.js
-```
+This version is rebuilt from the approved `veloragate-homepage-v2-fixed-security-gap` visual source.
+The homepage motion geometry is preserved, including the pinned payment-flow sequence where all four nodes move into place and then converge around the authorization result.
 
 ## Run
 
 ```bash
-python -m venv .venv
-# Windows:
-.venv\Scripts\activate
-# macOS/Linux:
-# source .venv/bin/activate
-
 pip install -r requirements.txt
 python app.py
 ```
 
-Open `http://127.0.0.1:5000/`.
+Open http://127.0.0.1:5000
 
-## Current state
+The Flask app loads its Aiven MySQL settings from `.env`. This local file is
+ignored by Git. Use `.env.example` as the template when setting up another
+machine, and provide the same settings as deployment environment variables in
+production.
 
-- User-story debug chips and traceability UI have been removed.
-- Fake dashboard metrics and table records have been removed; empty numeric values start at `0`.
-- Charts start with zero data.
-- Registration and login forms are ready for Flask routes but are not connected to MySQL yet.
-- Customer, Merchant, and Admin pages are exposed as temporary development routes for UI testing only.
-- Protect `/customer`, `/merchant`, and `/admin` with authenticated sessions and role checks before deployment.
+## Structure
+- `database.py` — Flask-SQLAlchemy and Aiven MySQL connection setup
+- `templates/` — Flask/Jinja HTML
+- `static/css/` — homepage and portal styles
+- `static/js/` — homepage motion and portal preview interactions
+- `static/assets/` — VeloraGate logo
+
+Requirement review labels have been removed from the production-facing interface. Sample database records are not fabricated; counters/charts start at zero and tables show an empty state until backend data is connected.
