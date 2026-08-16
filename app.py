@@ -1,8 +1,10 @@
 import os
 from flask import Flask, flash, redirect, render_template, request, url_for
+from database import init_database
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'development-only-change-me')
+init_database(app)
 
 @app.get('/')
 def home():
