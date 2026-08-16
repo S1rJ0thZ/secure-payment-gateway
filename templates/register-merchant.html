@@ -1,6 +1,3 @@
-<!doctype html>
-<!DOCTYPE html>
-
 <!DOCTYPE html>
 
 <html class="no-js" lang="en">
@@ -10,7 +7,7 @@
 <link href="{{ url_for('static', filename='css/styles.css') }}" rel="stylesheet"/>
 <link href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css" rel="stylesheet"/>
 </head>
-<body class="auth-body" data-home-url="{{ url_for('home') }}"><div class="flash-stack">{% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}{% for category, message in messages %}<div class="flash-message {{ category }}">{{ message }}</div>{% endfor %}{% endif %}{% endwith %}</div>
+<body class="auth-body" data-home-url="{{ url_for('home') }}">
 <main class="auth-shell">
 <section class="auth-visual">
 <img alt="VeloraGate" class="auth-brand" src="{{ url_for('static', filename='assets/veloragate-logo.svg') }}"/>
@@ -20,27 +17,28 @@
 <p>Register your business for VeloraGate’s merchant services, payment-request workflow, API credentials and transaction monitoring.</p>
 <div class="auth-trust"><span class="trust-item"><i data-lucide="store"></i> Business profile</span><span class="trust-item"><i data-lucide="code-2"></i> Checkout integration</span><span class="trust-item"><i data-lucide="chart-no-axes-combined"></i> Payment analytics</span></div>
 </div>
-<p class="small" style="color:#718198">Register your business to access VeloraGate merchant services.</p>
+<p class="small" style="color:#718198">Merchant registration design preview · Business verification is not performed at this stage.</p>
 </section>
 <section class="auth-card-wrap">
 <div class="auth-card" style="max-width:620px">
 <h2>Create merchant account</h2>
 <p>Register your business profile for the merchant portal.</p>
-<form action="{{ url_for('register_merchant') }}" method="post">
+<form method="post" action="{{ url_for('register_merchant') }}" onsubmit="event.preventDefault(); VG.toast('Merchant-registration preview completed.','success')">
 <div class="form-grid">
-<div class="form-field full"><label for="m-name">Business name</label><input class="input" id="m-name"/></div>
-<div class="form-field"><label for="m-reg">Business registration number</label><input class="input" id="m-reg"/></div>
-<div class="form-field"><label for="m-email">Business email</label><input class="input" id="m-email" type="email"/></div>
-<div class="form-field"><label for="m-contact">Contact person</label><input class="input" id="m-contact"/></div>
-<div class="form-field"><label for="m-phone">Phone</label><input class="input" id="m-phone"/></div>
-<div class="form-field"><label for="m-pass">Password</label><input class="input" id="m-pass" type="password"/><div class="password-meter"><span></span></div></div>
-<div class="form-field"><label for="m-confirm">Confirm password</label><input class="input" id="m-confirm" type="password"/></div>
+<div class="form-field full"><label for="m-name">Business name</label><input class="input" id="m-name" value=""/></div>
+<div class="form-field"><label for="m-reg">Business registration number</label><input class="input" id="m-reg" value=""/></div>
+<div class="form-field"><label for="m-email">Business email</label><input class="input" id="m-email" type="email" value=""/></div>
+<div class="form-field"><label for="m-contact">Contact person</label><input class="input" id="m-contact" value=""/></div>
+<div class="form-field"><label for="m-phone">Phone</label><input class="input" id="m-phone" value=""/></div>
+<div class="form-field"><label for="m-pass">Password</label><input class="input" id="m-pass" type="password" value="Merchant123!"/><div class="password-meter"><span></span></div></div>
+<div class="form-field"><label for="m-confirm">Confirm password</label><input class="input" id="m-confirm" type="password" value="Merchant123!"/></div>
 </div>
+
 <div class="auth-actions"><button class="btn btn-primary" type="submit">Create Merchant Account </button><a class="btn btn-secondary" href="{{ url_for('home') }}">Back to Login</a></div>
 </form>
 </div>
 </section>
 </main>
-<script src="https://unpkg.com/lucide@latest"></script><script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script><script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script><script src="https://unpkg.com/split-type"></script><script src="https://cdn.jsdelivr.net/npm/toastify-js"></script><script src="{{ url_for('static', filename='js/preview.js') }}"></script>
+<script src="https://unpkg.com/lucide@latest"></script><script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script><script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script><script src="https://cdn.jsdelivr.net/npm/@studio-freight/lenis@1.0.42/dist/lenis.min.js"></script><script src="https://unpkg.com/split-type"></script><script src="https://cdn.jsdelivr.net/npm/toastify-js"></script><script src="{{ url_for('static', filename='js/preview.js') }}"></script>
 </body>
 </html>

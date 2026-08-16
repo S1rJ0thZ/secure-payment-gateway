@@ -1,19 +1,21 @@
 /*
-  VeloraGate frontend interactions.
-  Server-side authentication, payment processing, OTP delivery, machine-learning inference,
-  database access and external bank integrations must be implemented through Flask services.
+  VeloraGate design-preview interactions only.
+  No backend, authentication, OTP delivery, payment processing, API authentication,
+  machine-learning model, database or real bank integration is implemented here.
 */
 
 document.documentElement.classList.remove('no-js');
 
 const VG = {
   charts: new Map(),
+  lenis: null,
   prefersReduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
 
   init() {
     this.initIcons();
     this.initNavigation();
     this.initMobileMenu();
+    this.initSmoothScroll();
     this.initMotion();
     this.initCharts();
     this.initPaymentMethods();
@@ -90,10 +92,32 @@ const VG = {
     });
   },
 
+  initSmoothScroll() {
+    if (this.prefersReduced || !window.Lenis) return;
+    this.lenis = new Lenis({
+      duration: 1.05,
+      smoothWheel: true,
+      wheelMultiplier: .92,
+      touchMultiplier: 1.05
+    });
+
+    if (window.gsap && window.ScrollTrigger) {
+      this.lenis.on('scroll', ScrollTrigger.update);
+      gsap.ticker.add((time) => this.lenis.raf(time * 1000));
+      gsap.ticker.lagSmoothing(0);
+    } else {
+      const raf = (time) => {
+        this.lenis.raf(time);
+        requestAnimationFrame(raf);
+      };
+      requestAnimationFrame(raf);
+    }
+  },
 
   initMotion() {
     if (this.prefersReduced || !window.gsap || !window.ScrollTrigger) return;
     gsap.registerPlugin(ScrollTrigger);
+    if (window.Flip) gsap.registerPlugin(Flip);
 
     const active = document.querySelector('.screen.active');
     if (active) this.animateScreen(active, true);
@@ -115,6 +139,7 @@ const VG = {
       y: 38,
       opacity: 0,
       scale: .975,
+      filter: 'blur(7px)',
       duration: .95,
       ease: 'power4.out',
       delay: .18
@@ -146,16 +171,16 @@ const VG = {
     const pageHeader = screen.querySelector('.page-header');
     if (pageHeader) {
       gsap.fromTo(pageHeader.children,
-        { opacity: 0, y: 24 },
-        { opacity: 1, y: 0, duration: .72, stagger: .08, ease: 'power3.out', delay: initial ? .05 : .12 }
+        { opacity: 0, y: 24, filter: 'blur(5px)' },
+        { opacity: 1, y: 0, filter: 'blur(0px)', duration: .72, stagger: .08, ease: 'power3.out', delay: initial ? .05 : .12 }
       );
     }
 
     const metrics = screen.querySelectorAll('.reveal-metric');
     if (metrics.length) {
       gsap.fromTo(metrics,
-        { opacity: 0, y: (i) => -(42 + i * 12), scale: .97 },
-        { opacity: 1, y: 0, scale: 1, duration: .82, stagger: .09, ease: 'power4.out', delay: .18 }
+        { opacity: 0, y: (i) => -(42 + i * 12), scale: .97, filter: 'blur(5px)' },
+        { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)', duration: .82, stagger: .09, ease: 'power4.out', delay: .18 }
       );
       this.animateCounters(screen);
     }
@@ -166,7 +191,7 @@ const VG = {
       const distance = Number(element.dataset.distance || 48);
       const duration = Number(element.dataset.duration || .78);
       const delay = Number(element.dataset.delay || 0);
-      const from = { opacity: 0, scale: element.classList.contains('reveal-scale') ? .96 : 1 };
+      const from = { opacity: 0, filter: 'blur(5px)', scale: element.classList.contains('reveal-scale') ? .96 : 1 };
       if (element.classList.contains('reveal-left')) from.x = -distance;
       else if (element.classList.contains('reveal-right')) from.x = distance;
       else if (element.classList.contains('reveal-down')) from.y = -distance;
@@ -177,6 +202,7 @@ const VG = {
         x: 0,
         y: 0,
         scale: 1,
+        filter: 'blur(0px)',
         duration,
         delay,
         ease: 'power3.out',
@@ -195,9 +221,9 @@ const VG = {
     screen.querySelectorAll('.reveal-stagger').forEach((group, groupIndex) => {
       const children = group.children;
       gsap.fromTo(children,
-        { opacity: 0, y: 34, scale: .98 },
+        { opacity: 0, y: 34, scale: .98, filter: 'blur(4px)' },
         {
-          opacity: 1, y: 0, scale: 1, duration: .65,
+          opacity: 1, y: 0, scale: 1, filter: 'blur(0px)', duration: .65,
           stagger: Number(group.dataset.stagger || .085), ease: 'power3.out',
           scrollTrigger: { id: `vg-screen-stagger-${screen.dataset.screen}-${groupIndex}`, trigger: group, start: 'top 86%', once: true }
         }
@@ -351,7 +377,6 @@ const VG = {
 
       const actions = {
         toast: () => { this.toast(action.dataset.message || 'Action completed.'); if (action.closest('.modal')) setTimeout(() => this.closeOverlays(), 180); },
-        serverRequired: () => this.toast(action.dataset.message || 'This action requires the Flask backend.'),
         modal: () => this.openModal(action.dataset.modal),
         drawer: () => this.openDrawer(action.dataset.drawer),
         close: () => this.closeOverlays(),
@@ -421,7 +446,7 @@ const VG = {
     if (window.Swal) {
       Swal.fire({
         title: 'Log out of VeloraGate?',
-        text: 'You will be returned to the login page.',
+        text: 'Your session will end and you will return to the login screen.',
         icon: 'question',
         showCancelButton: true,
         confirmButtonText: 'Logout',
@@ -436,7 +461,7 @@ const VG = {
     document.querySelectorAll('[data-profile-input]').forEach((input) => { input.disabled = !editing; });
     document.querySelectorAll('[data-edit-state]').forEach((item) => item.classList.toggle('hidden', !editing));
     document.querySelectorAll('[data-view-state]').forEach((item) => item.classList.toggle('hidden', editing));
-    if (saved) this.toast('Profile changes are ready to be submitted to the server.', 'success');
+    if (saved) this.toast('Profile changes are not persisted until the Flask backend is connected.', 'success');
   },
 
   switchLocalState(fromId, toId) {
@@ -453,31 +478,15 @@ const VG = {
   },
 
   showCredentialState(state) {
-    this.toast('API credential management requires the Flask backend.');
+    this.toast('API credential management will be handled by the Flask backend.', 'primary');
   },
 
   confirmRegenerate() {
-    Swal?.fire({
-      title: 'Regenerate API secret?',
-      text: 'The previous secret would stop authenticating after successful replacement in the functional version.',
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonText: 'Regenerate secret',
-      confirmButtonColor: '#4f6ef7'
-    }).then((result) => { if (result.isConfirmed) this.showCredentialState('generated'); });
+    this.toast('API secret regeneration requires the Flask backend.', 'primary');
   },
 
   showReport() {
-    const preview = document.querySelector('[data-report-preview]');
-    if (!preview) return;
-    document.querySelector('[data-report-empty]')?.classList.add('hidden');
-    preview.classList.remove('hidden');
-    if (window.gsap && !this.prefersReduced) {
-      gsap.fromTo(preview, { y: 45, opacity: 0 }, { y: 0, opacity: 1, duration: .72, ease: 'power4.out' });
-      this.animateCounters(preview);
-    }
-    this.toast('Report view generated from the currently available data.', 'success');
-    if (window.ScrollTrigger) ScrollTrigger.refresh();
+    this.toast('Report generation requires backend transaction data.', 'primary');
   },
 
   toggleStatus(button) {
@@ -489,11 +498,11 @@ const VG = {
     badge.className = `status-badge ${isEnabled ? 'status-neutral' : 'status-success'}`;
     button.textContent = isEnabled ? (button.dataset.kind === 'account' ? 'Reactivate' : 'Enable') : (button.dataset.kind === 'account' ? 'Suspend' : 'Disable');
     button.className = `btn btn-sm ${isEnabled ? 'btn-success' : 'btn-danger'}`;
-    this.toast('Status changes require the Flask backend.');
+    this.toast('Status changes are not persisted until the Flask backend is connected.', 'success');
   },
 
   copyText(value) {
-    navigator.clipboard?.writeText(value).then(() => this.toast('Copied to clipboard.', 'success')).catch(() => this.toast('Nothing is available to copy yet.'));
+    navigator.clipboard?.writeText(value).then(() => this.toast('Copied to clipboard.', 'success')).catch(() => this.toast('Copy preview activated.'));
   },
 
   toggleFilterPanel(id) {
@@ -505,18 +514,11 @@ const VG = {
   },
 
   previewPaymentSession() {
-    this.toast('Payment-session creation requires the Flask backend.');
+    this.toast('Payment-session creation requires the Flask payment endpoint.', 'primary');
   },
 
   integrationTest() {
-    if (window.Swal) {
-      Swal.fire({
-        icon: 'info',
-        title: 'Backend connection required',
-        text: 'Integration testing will be available after Flask API authentication and payment-request routes are implemented.',
-        confirmButtonColor: '#4f6ef7'
-      });
-    }
+    this.toast('Integration testing requires backend API credentials and endpoints.', 'primary');
   },
 
   initOtpInputs() {

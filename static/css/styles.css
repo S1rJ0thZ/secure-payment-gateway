@@ -59,6 +59,10 @@ img, svg { display: block; }
 .stack-lg { display: grid; gap: 24px; }
 .span-2 { grid-column: span 2; }
 
+
+. 
+.nav-item 
+
 .status-badge {
   display: inline-flex;
   align-items: center;
@@ -475,14 +479,4 @@ textarea.input { min-height: 94px; resize: vertical; }
   .reveal, .reveal-up, .reveal-down, .reveal-left, .reveal-right, .reveal-scale, .reveal-table, .reveal-chart, .reveal-security, .reveal-metric { opacity: 1 !important; transform: none !important; filter: none !important; }
 }
 
-
-/* Empty database state */
-.empty-table-state {
-  padding: 42px 18px !important;
-  text-align: center !important;
-  color: var(--text-secondary, #667085);
-  font-weight: 600;
-  background: #fff;
-}
-
-.flash-stack{position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:1200;width:min(520px,calc(100% - 32px));display:grid;gap:8px}.flash-message{padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:#fff;color:var(--text);box-shadow:0 12px 35px rgba(15,23,42,.12);font-size:13px;font-weight:600}.flash-message.info{border-color:#cfe0ff;background:#f6f9ff;color:#31588f}
+.empty-table-cell{text-align:center!important;padding:42px 18px!important;color:#98a2b3!important;font-weight:600!important;background:#fff!important;}
