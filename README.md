@@ -12,7 +12,13 @@ python app.py
 
 Open http://127.0.0.1:5000
 
+The Flask app loads its Aiven MySQL settings from `.env`. This local file is
+ignored by Git. Use `.env.example` as the template when setting up another
+machine, and provide the same settings as deployment environment variables in
+production.
+
 ## Structure
+- `database.py` — Flask-SQLAlchemy and Aiven MySQL connection setup
 - `templates/` — Flask/Jinja HTML
 - `static/css/` — homepage and portal styles
 - `static/js/` — homepage motion and portal preview interactions
