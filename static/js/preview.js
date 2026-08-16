@@ -1,0 +1,552 @@
+/*
+  VeloraGate frontend interactions.
+  Server-side authentication, payment processing, OTP delivery, machine-learning inference,
+  database access and external bank integrations must be implemented through Flask services.
+*/
+
+document.documentElement.classList.remove('no-js');
+
+const VG = {
+  charts: new Map(),
+  prefersReduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+
+  init() {
+    this.initIcons();
+    this.initNavigation();
+    this.initMobileMenu();
+    this.initMotion();
+    this.initCharts();
+    this.initPaymentMethods();
+    this.initTabs();
+    this.initPreviewActions();
+    this.initOtpInputs();
+    this.initFlatpickr();
+    this.initPrism();
+    this.updatePageTitleFromActiveScreen();
+  },
+
+  initIcons() {
+    if (window.lucide) lucide.createIcons();
+  },
+
+  initNavigation() {
+    document.querySelectorAll('[data-screen-target]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const target = button.dataset.screenTarget;
+        const screen = document.querySelector(`[data-screen="${target}"]`);
+        if (!screen) return;
+
+        const current = document.querySelector('.screen.active');
+        const activate = () => {
+          document.querySelectorAll('.screen').forEach((item) => item.classList.remove('active'));
+          document.querySelectorAll('[data-screen-target]').forEach((item) => item.classList.remove('active'));
+          screen.classList.add('active');
+          document.querySelectorAll(`[data-screen-target="${target}"]`).forEach((item) => item.classList.add('active'));
+          document.querySelector('.sidebar')?.classList.remove('open');
+          document.querySelector('.overlay')?.classList.remove('open');
+          document.body.classList.remove('modal-open');
+          window.scrollTo({ top: 0, behavior: this.prefersReduced ? 'auto' : 'smooth' });
+          this.updatePageTitleFromActiveScreen();
+          this.animateScreen(screen);
+          this.resizeCharts();
+          if (window.ScrollTrigger) requestAnimationFrame(() => ScrollTrigger.refresh());
+        };
+
+        if (!current || this.prefersReduced || !window.gsap) {
+          activate();
+          return;
+        }
+
+        gsap.to(current, {
+          opacity: 0,
+          y: -12,
+          duration: .18,
+          ease: 'power2.in',
+          onComplete: () => {
+            current.style.opacity = '';
+            current.style.transform = '';
+            activate();
+          }
+        });
+      });
+    });
+  },
+
+  updatePageTitleFromActiveScreen() {
+    const active = document.querySelector('.screen.active');
+    const title = active?.dataset.title;
+    const topbarTitle = document.querySelector('[data-topbar-title]');
+    if (title && topbarTitle) topbarTitle.textContent = title;
+  },
+
+  initMobileMenu() {
+    const menu = document.querySelector('.sidebar');
+    const overlay = document.querySelector('.overlay');
+    document.querySelectorAll('[data-menu-toggle]').forEach((button) => {
+      button.addEventListener('click', () => {
+        menu?.classList.toggle('open');
+        overlay?.classList.toggle('open', menu?.classList.contains('open'));
+      });
+    });
+  },
+
+
+  initMotion() {
+    if (this.prefersReduced || !window.gsap || !window.ScrollTrigger) return;
+    gsap.registerPlugin(ScrollTrigger);
+
+    const active = document.querySelector('.screen.active');
+    if (active) this.animateScreen(active, true);
+
+    document.querySelectorAll('.auth-copy h1').forEach((heading) => {
+      if (!window.SplitType) return;
+      const split = new SplitType(heading, { types: 'lines' });
+      gsap.from(split.lines, {
+        yPercent: 100,
+        opacity: 0,
+        duration: .9,
+        stagger: .12,
+        ease: 'power4.out',
+        delay: .15
+      });
+    });
+
+    gsap.from('.auth-card', {
+      y: 38,
+      opacity: 0,
+      scale: .975,
+      duration: .95,
+      ease: 'power4.out',
+      delay: .18
+    });
+
+    gsap.to('.security-orbit', {
+      rotate: 360,
+      duration: 40,
+      repeat: -1,
+      ease: 'none'
+    });
+
+    gsap.to('.orbit-node.n2', {
+      y: -18,
+      duration: 3.4,
+      repeat: -1,
+      yoyo: true,
+      ease: 'sine.inOut'
+    });
+  },
+
+  animateScreen(screen, initial = false) {
+    if (this.prefersReduced || !window.gsap || !window.ScrollTrigger) return;
+
+    ScrollTrigger.getAll().forEach((trigger) => {
+      if (trigger.vars?.id?.startsWith('vg-screen-')) trigger.kill();
+    });
+
+    const pageHeader = screen.querySelector('.page-header');
+    if (pageHeader) {
+      gsap.fromTo(pageHeader.children,
+        { opacity: 0, y: 24 },
+        { opacity: 1, y: 0, duration: .72, stagger: .08, ease: 'power3.out', delay: initial ? .05 : .12 }
+      );
+    }
+
+    const metrics = screen.querySelectorAll('.reveal-metric');
+    if (metrics.length) {
+      gsap.fromTo(metrics,
+        { opacity: 0, y: (i) => -(42 + i * 12), scale: .97 },
+        { opacity: 1, y: 0, scale: 1, duration: .82, stagger: .09, ease: 'power4.out', delay: .18 }
+      );
+      this.animateCounters(screen);
+    }
+
+    const revealSelector = '.reveal, .reveal-up, .reveal-down, .reveal-left, .reveal-right, .reveal-scale, .reveal-table, .reveal-chart, .reveal-security';
+    screen.querySelectorAll(revealSelector).forEach((element, index) => {
+      if (element.classList.contains('reveal-metric')) return;
+      const distance = Number(element.dataset.distance || 48);
+      const duration = Number(element.dataset.duration || .78);
+      const delay = Number(element.dataset.delay || 0);
+      const from = { opacity: 0, scale: element.classList.contains('reveal-scale') ? .96 : 1 };
+      if (element.classList.contains('reveal-left')) from.x = -distance;
+      else if (element.classList.contains('reveal-right')) from.x = distance;
+      else if (element.classList.contains('reveal-down')) from.y = -distance;
+      else from.y = distance;
+
+      gsap.fromTo(element, from, {
+        opacity: 1,
+        x: 0,
+        y: 0,
+        scale: 1,
+        duration,
+        delay,
+        ease: 'power3.out',
+        scrollTrigger: {
+          id: `vg-screen-${screen.dataset.screen || 'page'}-${index}`,
+          trigger: element,
+          start: 'top 84%',
+          once: true,
+          onEnter: () => {
+            if (element.classList.contains('reveal-chart')) this.animateChartInside(element);
+          }
+        }
+      });
+    });
+
+    screen.querySelectorAll('.reveal-stagger').forEach((group, groupIndex) => {
+      const children = group.children;
+      gsap.fromTo(children,
+        { opacity: 0, y: 34, scale: .98 },
+        {
+          opacity: 1, y: 0, scale: 1, duration: .65,
+          stagger: Number(group.dataset.stagger || .085), ease: 'power3.out',
+          scrollTrigger: { id: `vg-screen-stagger-${screen.dataset.screen}-${groupIndex}`, trigger: group, start: 'top 86%', once: true }
+        }
+      );
+    });
+  },
+
+  animateCounters(scope = document) {
+    if (this.prefersReduced || !window.gsap) return;
+    scope.querySelectorAll('[data-count]').forEach((node) => {
+      const raw = node.dataset.count;
+      const target = Number(raw);
+      const prefix = node.dataset.prefix || '';
+      const suffix = node.dataset.suffix || '';
+      const decimals = Number(node.dataset.decimals || 0);
+      const counter = { value: 0 };
+      gsap.to(counter, {
+        value: target,
+        duration: 1.25,
+        ease: 'power3.out',
+        onUpdate: () => {
+          node.textContent = `${prefix}${counter.value.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}${suffix}`;
+        }
+      });
+    });
+  },
+
+  initCharts() {
+    if (!window.Chart) return;
+    Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
+    Chart.defaults.color = '#7d899b';
+    Chart.defaults.borderColor = '#edf0f4';
+
+    document.querySelectorAll('canvas[data-chart]').forEach((canvas) => {
+      const type = canvas.dataset.chart;
+      let config;
+      if (type === 'line') {
+        config = {
+          type: 'line',
+          data: {
+            labels: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
+            datasets: [{
+              label: canvas.dataset.label || 'Payment volume',
+              data: [0, 0, 0, 0, 0, 0, 0],
+              borderColor: '#4f6ef7',
+              backgroundColor: 'rgba(79,110,247,.10)',
+              tension: .42,
+              borderWidth: 2.4,
+              fill: true,
+              pointRadius: 0,
+              pointHoverRadius: 5
+            }]
+          },
+          options: this.chartOptions(false)
+        };
+      } else if (type === 'doughnut') {
+        config = {
+          type: 'doughnut',
+          data: {
+            labels: ['Successful','Failed','Flagged'],
+            datasets: [{
+              data: [0, 0, 0],
+              backgroundColor: ['#159a68','#dc4353','#7c4dff'],
+              borderWidth: 0,
+              hoverOffset: 5
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '70%',
+            plugins: { legend: { position: 'bottom', labels: { boxWidth: 8, usePointStyle: true, pointStyle: 'circle', padding: 18, font: { size: 10 } } } },
+            animation: { duration: 0 }
+          }
+        };
+      } else if (type === 'bar') {
+        config = {
+          type: 'bar',
+          data: {
+            labels: ['00:00','04:00','08:00','12:00','16:00','20:00'],
+            datasets: [{ label: 'Transactions', data: [0,0,0,0,0,0], backgroundColor: '#4f6ef7', borderRadius: 7, maxBarThickness: 28 }]
+          },
+          options: this.chartOptions(false)
+        };
+      }
+      if (config) this.charts.set(canvas, new Chart(canvas, config));
+    });
+  },
+
+  chartOptions(showLegend = false) {
+    return {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { intersect: false, mode: 'index' },
+      plugins: {
+        legend: { display: showLegend },
+        tooltip: { backgroundColor: '#101a2b', padding: 10, titleFont: { size: 11 }, bodyFont: { size: 11 }, displayColors: false }
+      },
+      scales: {
+        x: { grid: { display: false }, border: { display: false }, ticks: { font: { size: 9 } } },
+        y: { beginAtZero: true, grid: { color: '#edf0f4' }, border: { display: false }, ticks: { font: { size: 9 } } }
+      },
+      animation: { duration: 0 }
+    };
+  },
+
+  animateChartInside(container) {
+    const canvas = container.querySelector('canvas');
+    const chart = canvas ? this.charts.get(canvas) : null;
+    if (!chart || this.prefersReduced) return;
+    chart.options.animation = { duration: 1100, easing: 'easeOutQuart' };
+    chart.update();
+  },
+
+  resizeCharts() {
+    this.charts.forEach((chart) => chart.resize());
+  },
+
+  initPaymentMethods() {
+    document.querySelectorAll('[data-payment-method]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const group = button.closest('.payment-methods');
+        group?.querySelectorAll('[data-payment-method]').forEach((item) => item.classList.remove('selected'));
+        button.classList.add('selected');
+        if (window.gsap && !this.prefersReduced) {
+          gsap.fromTo(button, { scale: .985 }, { scale: 1, duration: .32, ease: 'power3.out' });
+        }
+      });
+    });
+  },
+
+  initTabs() {
+    document.querySelectorAll('[data-tab-group]').forEach((group) => {
+      group.querySelectorAll('[data-tab]').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const name = tab.dataset.tab;
+          group.querySelectorAll('[data-tab]').forEach((item) => item.classList.toggle('active', item === tab));
+          const scope = group.closest('.screen') || document;
+          scope.querySelectorAll('[data-tab-panel]').forEach((panel) => panel.classList.toggle('hidden', panel.dataset.tabPanel !== name));
+          if (window.ScrollTrigger) ScrollTrigger.refresh();
+        });
+      });
+    });
+  },
+
+  initPreviewActions() {
+    document.addEventListener('click', (event) => {
+      const action = event.target.closest('[data-action]');
+      if (!action) return;
+      const type = action.dataset.action;
+
+      const actions = {
+        toast: () => { this.toast(action.dataset.message || 'Action completed.'); if (action.closest('.modal')) setTimeout(() => this.closeOverlays(), 180); },
+        serverRequired: () => this.toast(action.dataset.message || 'This action requires the Flask backend.'),
+        modal: () => this.openModal(action.dataset.modal),
+        drawer: () => this.openDrawer(action.dataset.drawer),
+        close: () => this.closeOverlays(),
+        logout: () => this.confirmLogout(),
+        editProfile: () => this.toggleProfileEdit(true),
+        saveProfile: () => this.toggleProfileEdit(false, true),
+        cancelProfile: () => this.toggleProfileEdit(false),
+        previewOtp: () => this.switchLocalState('checkout-state', 'otp-preview-state'),
+        previewSuccess: () => this.switchLocalState('otp-preview-state', 'success-preview-state'),
+        previewCheckout: () => this.switchLocalState('success-preview-state', 'checkout-state'),
+        generateCredentials: () => this.showCredentialState('generated'),
+        maskCredentials: () => this.showCredentialState('masked'),
+        regenerateCredentials: () => this.confirmRegenerate(),
+        generateReport: () => this.showReport(),
+        toggleStatus: () => this.toggleStatus(action),
+        copy: () => this.copyText(action.dataset.copy || ''),
+        toggleFilter: () => this.toggleFilterPanel(action.dataset.target),
+        paymentSession: () => this.previewPaymentSession(),
+        integrationTest: () => this.integrationTest(),
+        switchScreen: () => document.querySelector(`[data-screen-target="${action.dataset.target}"]`)?.click()
+      };
+      actions[type]?.();
+    });
+
+    document.querySelectorAll('.overlay').forEach((overlay) => overlay.addEventListener('click', () => this.closeOverlays()));
+  },
+
+  openModal(id) {
+    const modal = document.getElementById(id);
+    if (!modal) return;
+    document.querySelector('.overlay')?.classList.add('open');
+    modal.classList.add('open');
+    document.body.classList.add('modal-open');
+    if (window.gsap && !this.prefersReduced) gsap.fromTo(modal, { xPercent: -50, yPercent: -48, scale: .96, opacity: 0 }, { xPercent: -50, yPercent: -50, scale: 1, opacity: 1, duration: .3, ease: 'power3.out' });
+  },
+
+  openDrawer(id) {
+    const drawer = document.getElementById(id);
+    if (!drawer) return;
+    document.querySelector('.overlay')?.classList.add('open');
+    drawer.classList.add('open');
+    document.body.classList.add('modal-open');
+    if (window.gsap && !this.prefersReduced) gsap.fromTo(drawer, { x: '100%' }, { x: 0, duration: .38, ease: 'power4.out' });
+  },
+
+  closeOverlays() {
+    const modal = document.querySelector('.modal.open');
+    const drawer = document.querySelector('.drawer.open');
+    const done = () => {
+      document.querySelectorAll('.modal.open,.drawer.open').forEach((item) => item.classList.remove('open'));
+      document.querySelector('.overlay')?.classList.remove('open');
+      document.body.classList.remove('modal-open');
+    };
+    if (window.gsap && !this.prefersReduced && (modal || drawer)) {
+      gsap.to(modal || drawer, { opacity: 0, x: drawer ? '100%' : undefined, scale: modal ? .97 : 1, duration: .2, ease: 'power2.in', onComplete: () => { if (modal) modal.style.opacity = ''; if (drawer) { drawer.style.opacity = ''; drawer.style.transform = ''; } done(); } });
+    } else done();
+  },
+
+  toast(message, tone = 'primary') {
+    if (window.Toastify) {
+      const colors = { primary: 'linear-gradient(135deg,#4f6ef7,#6366f1)', success: 'linear-gradient(135deg,#159a68,#0f8258)', danger: 'linear-gradient(135deg,#dc4353,#bd3040)' };
+      Toastify({ text: message, duration: 2600, gravity: 'bottom', position: 'right', close: false, stopOnFocus: true, style: { background: colors[tone] || colors.primary, borderRadius: '9px', boxShadow: '0 18px 40px rgba(15,23,42,.16)', fontSize: '12px', fontWeight: '700' } }).showToast();
+    }
+  },
+
+  confirmLogout() {
+    if (window.Swal) {
+      Swal.fire({
+        title: 'Log out of VeloraGate?',
+        text: 'You will be returned to the login page.',
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonText: 'Logout',
+        confirmButtonColor: '#dc4353',
+        cancelButtonColor: '#667085',
+        customClass: { popup: 'vg-swal' }
+      }).then((result) => { if (result.isConfirmed) window.location.href = document.body.dataset.homeUrl || '/'; });
+    }
+  },
+
+  toggleProfileEdit(editing, saved = false) {
+    document.querySelectorAll('[data-profile-input]').forEach((input) => { input.disabled = !editing; });
+    document.querySelectorAll('[data-edit-state]').forEach((item) => item.classList.toggle('hidden', !editing));
+    document.querySelectorAll('[data-view-state]').forEach((item) => item.classList.toggle('hidden', editing));
+    if (saved) this.toast('Profile changes are ready to be submitted to the server.', 'success');
+  },
+
+  switchLocalState(fromId, toId) {
+    const from = document.getElementById(fromId);
+    const to = document.getElementById(toId);
+    if (!from || !to) return;
+    const swap = () => {
+      from.classList.add('hidden');
+      to.classList.remove('hidden');
+      if (window.gsap && !this.prefersReduced) gsap.fromTo(to, { y: 24, opacity: 0, scale: .98 }, { y: 0, opacity: 1, scale: 1, duration: .5, ease: 'power3.out' });
+      if (window.ScrollTrigger) ScrollTrigger.refresh();
+    };
+    if (window.gsap && !this.prefersReduced) gsap.to(from, { y: -14, opacity: 0, duration: .2, onComplete: () => { from.style.opacity=''; from.style.transform=''; swap(); } }); else swap();
+  },
+
+  showCredentialState(state) {
+    this.toast('API credential management requires the Flask backend.');
+  },
+
+  confirmRegenerate() {
+    Swal?.fire({
+      title: 'Regenerate API secret?',
+      text: 'The previous secret would stop authenticating after successful replacement in the functional version.',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Regenerate secret',
+      confirmButtonColor: '#4f6ef7'
+    }).then((result) => { if (result.isConfirmed) this.showCredentialState('generated'); });
+  },
+
+  showReport() {
+    const preview = document.querySelector('[data-report-preview]');
+    if (!preview) return;
+    document.querySelector('[data-report-empty]')?.classList.add('hidden');
+    preview.classList.remove('hidden');
+    if (window.gsap && !this.prefersReduced) {
+      gsap.fromTo(preview, { y: 45, opacity: 0 }, { y: 0, opacity: 1, duration: .72, ease: 'power4.out' });
+      this.animateCounters(preview);
+    }
+    this.toast('Report view generated from the currently available data.', 'success');
+    if (window.ScrollTrigger) ScrollTrigger.refresh();
+  },
+
+  toggleStatus(button) {
+    const row = button.closest('tr');
+    const badge = row?.querySelector('[data-status-badge]');
+    if (!badge) return;
+    const isEnabled = badge.textContent.trim() === 'Enabled' || badge.textContent.trim() === 'Active';
+    badge.textContent = isEnabled ? (button.dataset.kind === 'account' ? 'Suspended' : 'Disabled') : (button.dataset.kind === 'account' ? 'Active' : 'Enabled');
+    badge.className = `status-badge ${isEnabled ? 'status-neutral' : 'status-success'}`;
+    button.textContent = isEnabled ? (button.dataset.kind === 'account' ? 'Reactivate' : 'Enable') : (button.dataset.kind === 'account' ? 'Suspend' : 'Disable');
+    button.className = `btn btn-sm ${isEnabled ? 'btn-success' : 'btn-danger'}`;
+    this.toast('Status changes require the Flask backend.');
+  },
+
+  copyText(value) {
+    navigator.clipboard?.writeText(value).then(() => this.toast('Copied to clipboard.', 'success')).catch(() => this.toast('Nothing is available to copy yet.'));
+  },
+
+  toggleFilterPanel(id) {
+    const panel = document.getElementById(id);
+    if (!panel) return;
+    panel.classList.toggle('hidden');
+    if (window.gsap && !this.prefersReduced && !panel.classList.contains('hidden')) gsap.fromTo(panel, { y: -10, opacity: 0 }, { y: 0, opacity: 1, duration: .28, ease: 'power2.out' });
+    if (window.ScrollTrigger) ScrollTrigger.refresh();
+  },
+
+  previewPaymentSession() {
+    this.toast('Payment-session creation requires the Flask backend.');
+  },
+
+  integrationTest() {
+    if (window.Swal) {
+      Swal.fire({
+        icon: 'info',
+        title: 'Backend connection required',
+        text: 'Integration testing will be available after Flask API authentication and payment-request routes are implemented.',
+        confirmButtonColor: '#4f6ef7'
+      });
+    }
+  },
+
+  initOtpInputs() {
+    document.querySelectorAll('.otp-box').forEach((input, index, list) => {
+      input.addEventListener('input', () => {
+        input.value = input.value.replace(/\D/g, '').slice(0,1);
+        if (input.value && list[index + 1]) list[index + 1].focus();
+      });
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Backspace' && !input.value && list[index - 1]) list[index - 1].focus();
+      });
+      input.addEventListener('paste', (event) => {
+        const digits = event.clipboardData.getData('text').replace(/\D/g,'').slice(0,6).split('');
+        if (!digits.length) return;
+        event.preventDefault();
+        digits.forEach((digit, i) => { if (list[i]) list[i].value = digit; });
+        list[Math.min(digits.length,6)-1]?.focus();
+      });
+    });
+  },
+
+  initFlatpickr() {
+    if (!window.flatpickr) return;
+    document.querySelectorAll('[data-date]').forEach((input) => flatpickr(input, { dateFormat: 'd M Y', allowInput: true }));
+    document.querySelectorAll('[data-date-range]').forEach((input) => flatpickr(input, { mode: 'range', dateFormat: 'd M Y', allowInput: true }));
+  },
+
+  initPrism() {
+    if (window.Prism) Prism.highlightAll();
+  }
+};
+
+document.addEventListener('DOMContentLoaded', () => VG.init());

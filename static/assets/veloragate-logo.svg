@@ -1,0 +1,25 @@
+<svg width="244" height="56" viewBox="0 0 244 56" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="logoTitle logoDesc">
+  <title id="logoTitle">VeloraGate logo</title>
+  <desc id="logoDesc">A blue shield with a V mark and the word VeloraGate.</desc>
+  <defs>
+    <linearGradient id="shieldGrad" x1="8" y1="4" x2="46" y2="48" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6F85FF"/>
+      <stop offset="1" stop-color="#35C8FF"/>
+    </linearGradient>
+    <linearGradient id="textGrad" x1="68" y1="10" x2="190" y2="46" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D9E4FF"/>
+    </linearGradient>
+    <filter id="softGlow" x="0" y="0" width="60" height="60" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feColorMatrix in="blur" type="matrix" values="0 0 0 0 0.3098 0 0 0 0 0.4313 0 0 0 0 0.9686 0 0 0 0.28 0" result="glow"/>
+      <feBlend in="SourceGraphic" in2="glow" mode="screen"/>
+    </filter>
+  </defs>
+  <g filter="url(#softGlow)">
+    <path d="M28 4L47 11.2V24.8C47 36.5 39.1 46.6 28 50C16.9 46.6 9 36.5 9 24.8V11.2L28 4Z" fill="rgba(18,30,61,0.22)"/>
+    <path d="M28 4L47 11.2V24.8C47 36.5 39.1 46.6 28 50C16.9 46.6 9 36.5 9 24.8V11.2L28 4Z" stroke="url(#shieldGrad)" stroke-width="3"/>
+    <path d="M18 18L27.5 35L38 18" stroke="url(#shieldGrad)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="64" y="36" fill="url(#textGrad)" font-family="Inter, Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="-0.03em">VeloraGate</text>
+</svg>
