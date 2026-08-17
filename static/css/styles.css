@@ -132,6 +132,7 @@ img, svg { display: block; }
     linear-gradient(145deg, #08101d 0%, #0b1526 55%, #0c1a2f 100%);
 }
 .auth-brand { color: #fff; width: 190px; }
+.auth-visual > a { position: relative; z-index: 2; width: max-content; }
 .auth-copy { max-width: 620px; position: relative; z-index: 2; }
 .auth-copy h1 { margin: 0 0 18px; font-size: clamp(44px, 5.3vw, 82px); line-height: .96; letter-spacing: -.055em; }
 .auth-copy p { margin: 0; max-width: 540px; color: #a9b7ca; font-size: 17px; line-height: 1.7; }
@@ -151,9 +152,21 @@ img, svg { display: block; }
 .auth-card { width: min(100%, 520px); background: #fff; border: 1px solid var(--border); border-radius: 18px; padding: 34px; box-shadow: var(--shadow-lg); color: var(--text); }
 .auth-card h2 { margin: 0 0 8px; font-size: 28px; letter-spacing: -.035em; }
 .auth-card > p { margin: 0 0 28px; color: var(--text-secondary); font-size: 14px; line-height: 1.6; }
+.auth-security-note { position: relative; z-index: 2; color: #718198; }
+.auth-card-heading { display: flex; align-items: center; gap: 14px; margin-bottom: 28px; }
+.auth-card-heading p { margin: 0; color: var(--text-secondary); font-size: 13px; }
+.auth-card-icon { width: 46px; height: 46px; flex: 0 0 auto; border-radius: 12px; display: grid; place-items: center; color: var(--primary); background: #eef1ff; }
+.auth-card-icon svg { width: 21px; }
+.auth-flash { margin-bottom: 20px; padding: 12px 14px; border: 1px solid #cdd8ff; border-radius: 9px; color: #354db0; background: #f1f4ff; font-size: 12px; line-height: 1.5; }
+.auth-flash-error { border-color: #f3c1c7; color: #a12c3b; background: #fff1f3; }
 .auth-actions { display: grid; gap: 12px; margin-top: 20px; }
 .auth-links { display: flex; justify-content: space-between; gap: 14px; margin-top: 18px; font-size: 12px; color: var(--text-secondary); }
 .auth-links a { color: var(--primary); text-decoration: none; font-weight: 700; }
+.auth-register-links > span:last-child { display: grid; justify-items: end; gap: 7px; }
+.password-input-wrap { position: relative; }
+.password-input-wrap .input { padding-right: 48px; }
+.password-toggle { position: absolute; top: 50%; right: 5px; width: 36px; height: 36px; padding: 0; transform: translateY(-50%); display: grid; place-items: center; border: 0; background: transparent; color: var(--text-tertiary); }
+.password-toggle svg { width: 17px; }
 .demo-logins { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
 .demo-logins h3 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-tertiary); }
 .demo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }

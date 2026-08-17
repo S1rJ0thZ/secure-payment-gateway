@@ -7,7 +7,7 @@
 <link href="{{ url_for('static', filename='css/styles.css') }}" rel="stylesheet"/>
 <link href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css" rel="stylesheet"/>
 </head>
-<body class="auth-body" data-home-url="{{ url_for('home') }}">
+<body class="auth-body" data-home-url="{{ url_for('home.index') }}">
 <main class="auth-shell">
 <section class="auth-visual">
 <img alt="VeloraGate" class="auth-brand" src="{{ url_for('static', filename='assets/veloragate-logo.svg') }}"/>
@@ -23,7 +23,7 @@
 <div class="auth-card" style="max-width:620px">
 <h2>Create merchant account</h2>
 <p>Register your business profile for the merchant portal.</p>
-<form method="post" action="{{ url_for('register_merchant') }}" onsubmit="event.preventDefault(); VG.toast('Merchant-registration preview completed.','success')">
+<form method="post" action="{{ url_for('merchant.register') }}" onsubmit="event.preventDefault(); VG.toast('Merchant-registration preview completed.','success')">
 <div class="form-grid">
 <div class="form-field full"><label for="m-name">Business name</label><input class="input" id="m-name" value=""/></div>
 <div class="form-field"><label for="m-reg">Business registration number</label><input class="input" id="m-reg" value=""/></div>
@@ -34,7 +34,7 @@
 <div class="form-field"><label for="m-confirm">Confirm password</label><input class="input" id="m-confirm" type="password" value="Merchant123!"/></div>
 </div>
 
-<div class="auth-actions"><button class="btn btn-primary" type="submit">Create Merchant Account </button><a class="btn btn-secondary" href="{{ url_for('home') }}">Back to Login</a></div>
+<div class="auth-actions"><button class="btn btn-primary" type="submit">Create Merchant Account </button><a class="btn btn-secondary" href="{{ url_for('auth.login') }}">Back to Login</a></div>
 </form>
 </div>
 </section>

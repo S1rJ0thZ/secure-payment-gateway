@@ -1,0 +1,95 @@
+<!doctype html>
+<html class="no-js" lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Sign in to your VeloraGate account">
+  <title>Login — VeloraGate</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body class="auth-body" data-home-url="{{ url_for('home.index') }}">
+  <main class="auth-shell">
+    <section class="auth-visual" aria-labelledby="login-introduction">
+      <a href="{{ url_for('home.index') }}" aria-label="Return to the VeloraGate homepage">
+        <img class="auth-brand" src="{{ url_for('static', filename='assets/veloragate-logo.svg') }}" alt="VeloraGate">
+      </a>
+
+      <div class="auth-art" aria-hidden="true">
+        <div class="security-orbit">
+          <span class="orbit-node n1"></span>
+          <span class="orbit-node n2"></span>
+          <span class="orbit-node n3"></span>
+        </div>
+      </div>
+
+      <div class="auth-copy">
+        <h1 id="login-introduction">Your portal.<br>Your role.<br>One gateway.</h1>
+        <p>Sign in once and VeloraGate will direct you to the portal assigned to your account.</p>
+        <div class="auth-trust">
+          <span class="trust-item"><i data-lucide="user-round"></i> Customer access</span>
+          <span class="trust-item"><i data-lucide="store"></i> Merchant access</span>
+          <span class="trust-item"><i data-lucide="shield-check"></i> Administrator access</span>
+        </div>
+      </div>
+
+      <p class="small auth-security-note">Protected access to the VeloraGate payment platform.</p>
+    </section>
+
+    <section class="auth-card-wrap" aria-labelledby="login-title">
+      <div class="auth-card">
+        <div class="auth-card-heading">
+          <span class="auth-card-icon"><i data-lucide="log-in"></i></span>
+          <div>
+            <h2 id="login-title">Welcome back</h2>
+            <p>Enter your account credentials to continue.</p>
+          </div>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% for category, message in messages %}
+            <div class="auth-flash auth-flash-{{ category }}" role="status">{{ message }}</div>
+          {% endfor %}
+        {% endwith %}
+
+        <form method="post" action="{{ url_for('auth.login') }}">
+          <div class="form-field">
+            <label for="login-email">Email address</label>
+            <input class="input" id="login-email" name="email" type="email" autocomplete="username" required autofocus>
+          </div>
+
+          <div class="form-field">
+            <label for="login-password">Password</label>
+            <div class="password-input-wrap">
+              <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" required>
+              <button class="password-toggle" type="button" aria-label="Show password" aria-controls="login-password">
+                <i data-lucide="eye"></i>
+              </button>
+            </div>
+          </div>
+
+          <label class="checkbox-row">
+            <input name="remember" type="checkbox">
+            Remember me on this device
+          </label>
+
+          <div class="auth-actions">
+            <button class="btn btn-primary" type="submit">Login <i data-lucide="arrow-right"></i></button>
+            <a class="btn btn-secondary" href="{{ url_for('home.index') }}">Back to homepage</a>
+          </div>
+        </form>
+
+        <div class="auth-links auth-register-links">
+          <span>Need an account?</span>
+          <span>
+            <a href="{{ url_for('customer.register') }}">Register as customer</a>
+            <a href="{{ url_for('merchant.register') }}">Register as merchant</a>
+          </span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="{{ url_for('static', filename='js/login.js') }}"></script>
+</body>
+</html>
