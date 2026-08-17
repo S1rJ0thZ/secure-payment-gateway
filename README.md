@@ -18,6 +18,10 @@ machine, and provide the same settings as deployment environment variables in
 production.
 
 ## Structure
+- `app.py` — application factory and Blueprint registration
+- `boundary/` — Flask routes, sessions, redirects and rendered responses
+- `control/` — application business rules, including authentication decisions
+- `entity/` — SQLAlchemy entities mapped to database tables
 - `database.py` — Flask-SQLAlchemy and Aiven MySQL connection setup
 - `templates/` — Flask/Jinja HTML
 - `static/css/` — homepage and portal styles

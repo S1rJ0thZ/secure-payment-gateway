@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/homepage.css') }}">
 </head>
-<body data-home-url="{{ url_for('home') }}">
+<body data-home-url="{{ url_for('home.index') }}">
   <div class="noise" aria-hidden="true"></div>
   <div class="page-progress" aria-hidden="true"><span></span></div>
 
@@ -200,7 +200,7 @@
               <h3>Pay with confidence.</h3>
               <p>Select a payment method, complete additional verification when required and review previous transactions.</p>
               <div class="portal-tags"></div>
-              <a href="{{ url_for('customer_portal') }}">Preview customer portal <i data-lucide="arrow-up-right"></i></a>
+              <a href="{{ url_for('customer.portal') }}">Preview customer portal <i data-lucide="arrow-up-right"></i></a>
             </div>
           </article>
 
@@ -214,7 +214,7 @@
               <h3>Turn orders into payments.</h3>
               <p>Create payment sessions, integrate through API credentials and understand the status of every customer payment.</p>
               <div class="portal-tags"></div>
-              <a href="{{ url_for('merchant_portal') }}">Preview merchant portal <i data-lucide="arrow-up-right"></i></a>
+              <a href="{{ url_for('merchant.portal') }}">Preview merchant portal <i data-lucide="arrow-up-right"></i></a>
             </div>
           </article>
 
@@ -228,7 +228,7 @@
               <h3>See the whole platform.</h3>
               <p>Oversee accounts, payment services, transactions, fraud thresholds, reports and audit activity from one operations console.</p>
               <div class="portal-tags"></div>
-              <a href="{{ url_for('admin_portal') }}">Preview admin portal <i data-lucide="arrow-up-right"></i></a>
+              <a href="{{ url_for('admin.portal') }}">Preview admin portal <i data-lucide="arrow-up-right"></i></a>
             </div>
           </article>
         </div>
@@ -243,12 +243,12 @@
         <h2 id="join-title">Choose how you enter VeloraGate.</h2>
         <p>Customers can create a payment account. Merchants can register a business account for payment services and integration.</p>
         <div class="join-actions">
-          <a class="join-card" href="{{ url_for('register_customer') }}">
+          <a class="join-card" href="{{ url_for('customer.register') }}">
             <span class="join-icon"><i data-lucide="user-plus"></i></span>
             <span><small>CUSTOMER</small><strong>Create customer account</strong></span>
             <i data-lucide="arrow-right"></i>
           </a>
-          <a class="join-card" href="{{ url_for('register_merchant') }}">
+          <a class="join-card" href="{{ url_for('merchant.register') }}">
             <span class="join-icon merchant"><i data-lucide="store"></i></span>
             <span><small>MERCHANT</small><strong>Register merchant business</strong></span>
             <i data-lucide="arrow-right"></i>

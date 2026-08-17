@@ -7,10 +7,10 @@
   <title>Login — VeloraGate</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
 </head>
-<body class="auth-body" data-home-url="{{ url_for('home') }}">
+<body class="auth-body" data-home-url="{{ url_for('home.index') }}">
   <main class="auth-shell">
     <section class="auth-visual" aria-labelledby="login-introduction">
-      <a href="{{ url_for('home') }}" aria-label="Return to the VeloraGate homepage">
+      <a href="{{ url_for('home.index') }}" aria-label="Return to the VeloraGate homepage">
         <img class="auth-brand" src="{{ url_for('static', filename='assets/veloragate-logo.svg') }}" alt="VeloraGate">
       </a>
 
@@ -74,15 +74,15 @@
 
           <div class="auth-actions">
             <button class="btn btn-primary" type="submit">Login <i data-lucide="arrow-right"></i></button>
-            <a class="btn btn-secondary" href="{{ url_for('home') }}">Back to homepage</a>
+            <a class="btn btn-secondary" href="{{ url_for('home.index') }}">Back to homepage</a>
           </div>
         </form>
 
         <div class="auth-links auth-register-links">
           <span>Need an account?</span>
           <span>
-            <a href="{{ url_for('register_customer') }}">Register as customer</a>
-            <a href="{{ url_for('register_merchant') }}">Register as merchant</a>
+            <a href="{{ url_for('customer.register') }}">Register as customer</a>
+            <a href="{{ url_for('merchant.register') }}">Register as merchant</a>
           </span>
         </div>
       </div>
