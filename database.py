@@ -26,7 +26,7 @@ def _database_uri() -> str:
     user = os.getenv("AIVEN_DB_USER", "avnadmin")
     host = os.getenv("AIVEN_DB_HOST", "mysql-fyp-haomarcus-0793.e.aivencloud.com")
     port = os.getenv("AIVEN_DB_PORT", "18489")
-    name = os.getenv("AIVEN_DB_NAME", "defaultdb")
+    name = os.getenv("AIVEN_DB_NAME", "veloragate")
 
     return (
         f"mysql+pymysql://{quote_plus(user)}:{quote_plus(password)}"

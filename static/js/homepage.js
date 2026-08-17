@@ -25,13 +25,6 @@ document.querySelector('.drawer-close')?.addEventListener('click',closeDrawer);
 overlay?.addEventListener('click',closeDrawer);
 mobileDrawer?.querySelectorAll('a').forEach(a=>a.addEventListener('click',closeDrawer));
 
-// Flask handles authentication; JavaScript only controls the password visibility.
-const password = document.getElementById('home-login-password');
-document.querySelector('.password-toggle')?.addEventListener('click',(e)=>{
-  password.type = password.type === 'password' ? 'text' : 'password';
-  e.currentTarget.setAttribute('aria-label',password.type === 'password' ? 'Show password' : 'Hide password');
-});
-
 // Header state
 const header = document.querySelector('.site-header');
 const setHeader = () => header?.classList.toggle('scrolled',window.scrollY > 20);
