@@ -26,11 +26,11 @@
       <a href="#how">How it works</a>
       <a href="#security">Security</a>
       <a href="#portals">Portals</a>
-      <a href="#access">Access</a>
+      <a href="{{ url_for('auth.login') }}">Access</a>
     </nav>
 
     <div class="header-actions">
-      <a class="btn btn-ghost" href="#access">Login</a>
+      <a class="btn btn-ghost" href="{{ url_for('auth.login') }}">Login</a>
       <a class="btn btn-primary" href="#join">Get started</a>
     </div>
 
@@ -50,7 +50,7 @@
           <h1 id="hero-title">Secure payments.<br><span>Intelligent protection.</span></h1>
           <p>VeloraGate brings merchants, customers and payment operations into one secure authorization flow — with intelligent fraud assessment, risk-based verification and accountable monitoring.</p>
           <div class="hero-actions">
-            <a class="btn btn-primary btn-lg" href="#access">Access your portal <i data-lucide="arrow-right"></i></a>
+            <a class="btn btn-primary btn-lg" href="{{ url_for('auth.login') }}">Access your portal <i data-lucide="arrow-right"></i></a>
             <a class="btn btn-outline btn-lg" href="#how"><i data-lucide="play"></i> See the payment flow</a>
           </div>
           <div class="trust-rail">
@@ -257,36 +257,6 @@
       </div>
     </section>
 
-    <!-- LOGIN -->
-    <section class="access-section" id="access" aria-labelledby="access-title">
-      <div class="access-background" aria-hidden="true"></div>
-      <div class="access-shell">
-        <div class="access-copy reveal-left">
-          <span class="section-number">05 / SECURE ACCESS</span>
-          <h2 id="access-title">Your portal.<br>Your role.<br><span>One gateway.</span></h2>
-          <p>Enter your VeloraGate account credentials. Access is granted according to the role assigned to the authenticated account.</p>
-          <div class="credential-list">
-            <div><span>Customer</span><code>Role-based access</code></div>
-            <div><span>Merchant</span><code>Role-based access</code></div>
-            <div><span>System Admin</span><code>Role-based access</code></div>
-          </div>
-        </div>
-
-        <div class="login-card reveal-right">
-          <div class="login-card-head">
-            <span class="login-icon"><i data-lucide="shield-check"></i></span>
-            <div><h3>Welcome back</h3><p>Access the appropriate VeloraGate portal.</p></div>
-          </div>
-          <form id="home-login-form" method="post" action="{{ url_for('login') }}">
-            <label>Email address<input id="home-login-email" type="email" autocomplete="username"></label>
-            <label>Password<span class="password-wrap"><input id="home-login-password" type="password" autocomplete="current-password"><button type="button" class="password-toggle" aria-label="Show password"><i data-lucide="eye"></i></button></span></label>
-            <label class="remember"><input type="checkbox" checked> Remember me on this device</label>
-            <button class="btn btn-primary btn-login" type="submit">Login <i data-lucide="arrow-right"></i></button>
-          </form>
-          <div class="login-footer"><span>Need an account?</span><span><a href="{{ url_for('register_customer') }}">Customer</a><a href="{{ url_for('register_merchant') }}">Merchant</a></span></div>
-        </div>
-      </div>
-    </section>
   </main>
 
   <footer class="site-footer">
@@ -297,7 +267,7 @@
 
   <div class="mobile-drawer" aria-hidden="true">
     <button class="drawer-close" aria-label="Close navigation"><i data-lucide="x"></i></button>
-    <a href="#how">How it works</a><a href="#security">Security</a><a href="#portals">Portals</a><a href="#access">Access</a>
+    <a href="#how">How it works</a><a href="#security">Security</a><a href="#portals">Portals</a><a href="{{ url_for('auth.login') }}">Access</a>
   </div>
   <div class="drawer-overlay"></div>
 
