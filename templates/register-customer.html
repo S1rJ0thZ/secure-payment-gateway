@@ -1,5 +1,4 @@
 <!DOCTYPE html>
-
 <html class="no-js" lang="en">
 <head>
 <meta charset="utf-8"/><meta content="width=device-width, initial-scale=1" name="viewport"/>
@@ -17,23 +16,30 @@
 <p>Register as a VeloraGate customer to access hosted merchant payments, transaction history and risk-based transaction verification.</p>
 <div class="auth-trust"><span class="trust-item"><i data-lucide="user-check"></i> Personal profile</span><span class="trust-item"><i data-lucide="history"></i> Payment history</span><span class="trust-item"><i data-lucide="shield"></i> OTP when required</span></div>
 </div>
-<p class="small" style="color:#718198">Customer registration design preview · No account is created during this stage.</p>
+<p class="small" style="color:#718198">Create a customer account using your personal details.</p>
 </section>
 <section class="auth-card-wrap">
 <div class="auth-card" style="max-width:590px">
 <h2>Create customer account</h2>
 <p>Set up your personal VeloraGate profile.</p>
-<form method="post" action="{{ url_for('customer.register') }}" onsubmit="event.preventDefault(); VG.toast('Customer-registration preview completed.','success')">
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+    <div class="auth-flash auth-flash-{{ category }}" role="status">{{ message }}</div>
+  {% endfor %}
+{% endwith %}
+
+<form method="post" action="{{ url_for('customer.register') }}">
 <div class="form-grid">
-<div class="form-field full"><label for="c-name">Full name</label><input class="input" id="c-name" value=""/></div>
-<div class="form-field"><label for="c-email">Email address</label><input class="input" id="c-email" type="email" value=""/></div>
-<div class="form-field"><label for="c-phone">Phone number</label><input class="input" id="c-phone" value=""/></div>
-<div class="form-field"><label for="c-pass">Password</label><input class="input" id="c-pass" type="password" value="VeloraGate123!"/><div class="password-meter"><span></span></div><span class="small muted">Strong password</span></div>
-<div class="form-field"><label for="c-confirm">Confirm password</label><input class="input" id="c-confirm" type="password" value="VeloraGate123!"/></div>
-<label class="checkbox-row full"><input checked="" type="checkbox"/> I agree to the Terms of Service and Privacy Notice.</label>
+<div class="form-field full"><label for="c-name">Full name</label><input class="input" id="c-name" name="full_name" maxlength="150" autocomplete="name" required value="{{ request.form.get('full_name', '') }}"/></div>
+<div class="form-field"><label for="c-email">Email address</label><input class="input" id="c-email" name="email" type="email" maxlength="255" autocomplete="email" required value="{{ request.form.get('email', '') }}"/></div>
+<div class="form-field"><label for="c-phone">Phone number</label><input class="input" id="c-phone" name="phone_num" type="tel" maxlength="20" autocomplete="tel" value="{{ request.form.get('phone_num', '') }}"/></div>
+<div class="form-field"><label for="c-pass">Password</label><input class="input" id="c-pass" name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required/><div class="password-meter"><span></span></div><span class="small muted">Use at least 8 characters.</span></div>
+<div class="form-field"><label for="c-confirm">Confirm password</label><input class="input" id="c-confirm" name="confirm_password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required/></div>
+<label class="checkbox-row full"><input name="terms" type="checkbox" required {% if request.form.get('terms') == 'on' %}checked{% endif %}/> I agree to the Terms of Service and Privacy Notice.</label>
 </div>
 
-<div class="auth-actions"><button class="btn btn-primary" type="submit">Create Account </button><a class="btn btn-secondary" href="{{ url_for('auth.login') }}">Back to Login</a></div>
+<div class="auth-actions"><button class="btn btn-primary" type="submit">Create Account</button><a class="btn btn-secondary" href="{{ url_for('auth.login') }}">Back to Login</a></div>
 </form>
 </div>
 </section>

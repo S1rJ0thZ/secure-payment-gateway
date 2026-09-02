@@ -1,5 +1,4 @@
 <!DOCTYPE html>
-
 <html class="no-js" lang="en">
 <head>
 <meta charset="utf-8"/><meta content="width=device-width, initial-scale=1" name="viewport"/>
@@ -17,24 +16,32 @@
 <p>Register your business for VeloraGate’s merchant services, payment-request workflow, API credentials and transaction monitoring.</p>
 <div class="auth-trust"><span class="trust-item"><i data-lucide="store"></i> Business profile</span><span class="trust-item"><i data-lucide="code-2"></i> Checkout integration</span><span class="trust-item"><i data-lucide="chart-no-axes-combined"></i> Payment analytics</span></div>
 </div>
-<p class="small" style="color:#718198">Merchant registration design preview · Business verification is not performed at this stage.</p>
+<p class="small" style="color:#718198">Create a merchant account for your business.</p>
 </section>
 <section class="auth-card-wrap">
 <div class="auth-card" style="max-width:620px">
 <h2>Create merchant account</h2>
 <p>Register your business profile for the merchant portal.</p>
-<form method="post" action="{{ url_for('merchant.register') }}" onsubmit="event.preventDefault(); VG.toast('Merchant-registration preview completed.','success')">
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+    <div class="auth-flash auth-flash-{{ category }}" role="status">{{ message }}</div>
+  {% endfor %}
+{% endwith %}
+
+<form method="post" action="{{ url_for('merchant.register') }}">
 <div class="form-grid">
-<div class="form-field full"><label for="m-name">Business name</label><input class="input" id="m-name" value=""/></div>
-<div class="form-field"><label for="m-reg">Business registration number</label><input class="input" id="m-reg" value=""/></div>
-<div class="form-field"><label for="m-email">Business email</label><input class="input" id="m-email" type="email" value=""/></div>
-<div class="form-field"><label for="m-contact">Contact person</label><input class="input" id="m-contact" value=""/></div>
-<div class="form-field"><label for="m-phone">Phone</label><input class="input" id="m-phone" value=""/></div>
-<div class="form-field"><label for="m-pass">Password</label><input class="input" id="m-pass" type="password" value="Merchant123!"/><div class="password-meter"><span></span></div></div>
-<div class="form-field"><label for="m-confirm">Confirm password</label><input class="input" id="m-confirm" type="password" value="Merchant123!"/></div>
+<div class="form-field full"><label for="m-name">Business name</label><input class="input" id="m-name" name="business_name" maxlength="200" autocomplete="organization" required value="{{ request.form.get('business_name', '') }}"/></div>
+<div class="form-field"><label for="m-reg">Business registration number</label><input class="input" id="m-reg" name="registration_num" maxlength="100" required value="{{ request.form.get('registration_num', '') }}"/></div>
+<div class="form-field"><label for="m-type">Business type</label><input class="input" id="m-type" name="business_type" maxlength="100" placeholder="e.g. Private Limited" required value="{{ request.form.get('business_type', '') }}"/></div>
+<div class="form-field"><label for="m-email">Business email</label><input class="input" id="m-email" name="email" type="email" maxlength="255" autocomplete="email" required value="{{ request.form.get('email', '') }}"/></div>
+<div class="form-field"><label for="m-contact">Contact person</label><input class="input" id="m-contact" name="poc" maxlength="200" autocomplete="name" value="{{ request.form.get('poc', '') }}"/></div>
+<div class="form-field"><label for="m-phone">Phone</label><input class="input" id="m-phone" name="phone_num" type="tel" maxlength="20" autocomplete="tel" value="{{ request.form.get('phone_num', '') }}"/></div>
+<div class="form-field"><label for="m-pass">Password</label><input class="input" id="m-pass" name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required/><div class="password-meter"><span></span></div><span class="small muted">Use at least 8 characters.</span></div>
+<div class="form-field"><label for="m-confirm">Confirm password</label><input class="input" id="m-confirm" name="confirm_password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required/></div>
 </div>
 
-<div class="auth-actions"><button class="btn btn-primary" type="submit">Create Merchant Account </button><a class="btn btn-secondary" href="{{ url_for('auth.login') }}">Back to Login</a></div>
+<div class="auth-actions"><button class="btn btn-primary" type="submit">Create Merchant Account</button><a class="btn btn-secondary" href="{{ url_for('auth.login') }}">Back to Login</a></div>
 </form>
 </div>
 </section>

@@ -159,6 +159,7 @@ img, svg { display: block; }
 .auth-card-icon svg { width: 21px; }
 .auth-flash { margin-bottom: 20px; padding: 12px 14px; border: 1px solid #cdd8ff; border-radius: 9px; color: #354db0; background: #f1f4ff; font-size: 12px; line-height: 1.5; }
 .auth-flash-error { border-color: #f3c1c7; color: #a12c3b; background: #fff1f3; }
+.auth-flash-success { border-color: #bde7d3; color: #176b49; background: #effbf5; }
 .auth-actions { display: grid; gap: 12px; margin-top: 20px; }
 .auth-links { display: flex; justify-content: space-between; gap: 14px; margin-top: 18px; font-size: 12px; color: var(--text-secondary); }
 .auth-links a { color: var(--primary); text-decoration: none; font-weight: 700; }
