@@ -1,0 +1,177 @@
+import re
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from werkzeug.security import generate_password_hash
+
+from database import db
+from entity.customer import Customer
+from entity.merchant import Merchant
+from entity.user import User
+
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+@dataclass(frozen=True)
+class RegistrationResult:
+    success: bool
+    message: str
+    user: User | None = None
+
+
+def _clean(value: str | None) -> str:
+    return (value or "").strip()
+
+
+def _validate_common(
+    *, email: str, phone_num: str, password: str, confirm_password: str
+) -> str | None:
+    if not email:
+        return "Email address is required."
+    if len(email) > 255 or not _EMAIL_RE.fullmatch(email):
+        return "Enter a valid email address."
+    if len(phone_num) > 20:
+        return "Phone number must be 20 characters or fewer."
+    if len(password) < 8:
+        return "Password must be at least 8 characters long."
+    if len(password) > 128:
+        return "Password must be 128 characters or fewer."
+    if password != confirm_password:
+        return "Passwords do not match."
+    return None
+
+
+def _email_is_taken(email: str) -> bool:
+    return (
+        db.session.execute(select(User.user_id).where(User.email == email)).scalar_one_or_none()
+        is not None
+    )
+
+
+def register_customer(
+    *,
+    full_name: str,
+    email: str,
+    phone_num: str,
+    password: str,
+    confirm_password: str,
+    accepted_terms: bool,
+) -> RegistrationResult:
+    """Create the users + customers rows in one database transaction."""
+    full_name = _clean(full_name)
+    email = _clean(email).lower()
+    phone_num = _clean(phone_num)
+
+    common_error = _validate_common(
+        email=email,
+        phone_num=phone_num,
+        password=password,
+        confirm_password=confirm_password,
+    )
+    if common_error:
+        return RegistrationResult(False, common_error)
+    if not full_name:
+        return RegistrationResult(False, "Full name is required.")
+    if len(full_name) > 150:
+        return RegistrationResult(False, "Full name must be 150 characters or fewer.")
+    if not accepted_terms:
+        return RegistrationResult(False, "You must accept the Terms of Service and Privacy Notice.")
+
+    try:
+        if _email_is_taken(email):
+            return RegistrationResult(False, "An account with that email address already exists.")
+
+        user = User(
+            email=email,
+            phone_num=phone_num or None,
+            password_hash=generate_password_hash(password),
+            account_status="active",
+            role="customer",
+        )
+        db.session.add(user)
+        db.session.flush()
+        db.session.add(Customer(user_id=user.user_id, full_name=full_name))
+        db.session.commit()
+        return RegistrationResult(True, "Customer account created successfully. You can now log in.", user)
+    except IntegrityError:
+        db.session.rollback()
+        return RegistrationResult(False, "An account with those details already exists.")
+    except SQLAlchemyError:
+        db.session.rollback()
+        return RegistrationResult(False, "Registration is temporarily unavailable. Please try again.")
+
+
+def register_merchant(
+    *,
+    business_name: str,
+    registration_num: str,
+    business_type: str,
+    email: str,
+    poc: str,
+    phone_num: str,
+    password: str,
+    confirm_password: str,
+) -> RegistrationResult:
+    """Create the users + merchants rows in one database transaction."""
+    business_name = _clean(business_name)
+    registration_num = _clean(registration_num)
+    business_type = _clean(business_type)
+    email = _clean(email).lower()
+    poc = _clean(poc)
+    phone_num = _clean(phone_num)
+
+    common_error = _validate_common(
+        email=email,
+        phone_num=phone_num,
+        password=password,
+        confirm_password=confirm_password,
+    )
+    if common_error:
+        return RegistrationResult(False, common_error)
+    if not business_name:
+        return RegistrationResult(False, "Business name is required.")
+    if len(business_name) > 200:
+        return RegistrationResult(False, "Business name must be 200 characters or fewer.")
+    if not registration_num:
+        return RegistrationResult(False, "Business registration number is required.")
+    if len(registration_num) > 100:
+        return RegistrationResult(False, "Business registration number must be 100 characters or fewer.")
+    if not business_type:
+        return RegistrationResult(False, "Business type is required.")
+    if len(business_type) > 100:
+        return RegistrationResult(False, "Business type must be 100 characters or fewer.")
+    if len(poc) > 200:
+        return RegistrationResult(False, "Contact person must be 200 characters or fewer.")
+
+    try:
+        if _email_is_taken(email):
+            return RegistrationResult(False, "An account with that email address already exists.")
+
+        user = User(
+            email=email,
+            phone_num=phone_num or None,
+            password_hash=generate_password_hash(password),
+            account_status="active",
+            role="merchant",
+        )
+        db.session.add(user)
+        db.session.flush()
+        db.session.add(
+            Merchant(
+                user_id=user.user_id,
+                registration_num=registration_num,
+                business_name=business_name,
+                business_type=business_type,
+                poc=poc or None,
+            )
+        )
+        db.session.commit()
+        return RegistrationResult(True, "Merchant account created successfully. You can now log in.", user)
+    except IntegrityError:
+        db.session.rollback()
+        return RegistrationResult(False, "An account with those details already exists.")
+    except SQLAlchemyError:
+        db.session.rollback()
+        return RegistrationResult(False, "Registration is temporarily unavailable. Please try again.")

@@ -1,7 +1,7 @@
 /*
-  VeloraGate design-preview interactions only.
-  No backend, authentication, OTP delivery, payment processing, API authentication,
-  machine-learning model, database or real bank integration is implemented here.
+  VeloraGate shared UI and portal-preview interactions.
+  Customer and merchant registration use the Flask backend; payment, OTP delivery,
+  API authentication, machine-learning and real-bank integrations remain previews.
 */
 
 document.documentElement.classList.remove('no-js');
