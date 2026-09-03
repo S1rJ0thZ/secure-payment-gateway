@@ -1,7 +1,10 @@
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, flash, redirect, render_template, request, session, url_for
 
 from boundary.login_boundary import role_required
 from control.registration_control import register_merchant
+from database import db
+from entity.merchant import Merchant
+from entity.user import User
 
 
 merchant_blueprint = Blueprint("merchant", __name__)
@@ -34,4 +37,22 @@ def register():
 @merchant_blueprint.get("/merchant")
 @role_required("merchant")
 def portal():
-    return render_template("merchant.html")
+    user = db.session.get(User, session["user_id"])
+    merchant = db.session.get(Merchant, session["user_id"])
+
+    if user is None or merchant is None:
+        flash("Merchant profile could not be found.", "error")
+        return redirect(url_for("auth.logout"))
+
+    business_name = merchant.business_name.strip()
+    name_parts = business_name.split()
+    initials = "".join(part[0].upper() for part in name_parts[:2]) or "ME"
+
+    return render_template(
+        "merchant.html",
+        user=user,
+        merchant=merchant,
+        initials=initials,
+        merchant_id=f"MER-{user.user_id:06d}",
+        created_date=user.created_at.strftime("%d %b %Y") if user.created_at else "—",
+    )

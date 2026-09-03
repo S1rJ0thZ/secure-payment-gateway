@@ -32,13 +32,13 @@
 <main class="app-main">
 <header class="topbar">
 <div class="topbar-left"><button aria-label="Open navigation" class="icon-btn menu-toggle" data-menu-toggle=""><i data-lucide="menu"></i></button><h1 class="topbar-title" data-topbar-title="">Customer Dashboard</h1></div>
-<div class="topbar-actions"><button aria-label="Notifications" class="icon-btn"><i data-lucide="bell"></i></button><div class="profile-pill"><div class="avatar">AM</div><div class="profile-copy"><strong>—</strong><span>Customer</span></div></div></div>
+<div class="topbar-actions"><button aria-label="Notifications" class="icon-btn"><i data-lucide="bell"></i></button><div class="profile-pill"><div class="avatar">{{ initials }}</div><div class="profile-copy"><strong>{{ customer.full_name }}</strong><span>Customer</span></div></div></div>
 </header>
 <div class="workspace">
 <!-- CUSTOMER DASHBOARD -->
 <section class="screen active" data-screen="dashboard" data-title="Customer Dashboard">
 <div class="page-header">
-<div><div class="breadcrumb"><span>Customer</span><i data-lucide="chevron-right"></i><span>Overview</span></div><h1>Good afternoon, Alex.</h1><p>Here is an overview of your recent payment activity and account protection status.</p></div>
+<div><div class="breadcrumb"><span>Customer</span><i data-lucide="chevron-right"></i><span>Overview</span></div><h1><span id="customer-greeting">Welcome</span>, {{ first_name }}.</h1><p>Here is an overview of your recent payment activity and account protection status.</p></div>
 <div class="page-actions"><button class="btn btn-primary" data-action="switchScreen" data-target="payment"><i data-lucide="credit-card"></i> Make Payment </button></div>
 </div>
 <div class="metrics-grid">
@@ -111,8 +111,8 @@
 <section class="screen" data-screen="profile" data-title="Customer Profile">
 <div class="page-header"><div><div class="breadcrumb"><span>Customer</span><i data-lucide="chevron-right"></i><span>Profile</span></div><h1>Customer profile </h1><p>Review and maintain your personal account information.</p></div><div class="page-actions" data-view-state=""><button class="btn btn-primary" data-action="editProfile">Edit Profile </button></div><div class="page-actions hidden" data-edit-state=""><button class="btn btn-secondary" data-action="cancelProfile">Cancel</button><button class="btn btn-primary" data-action="saveProfile">Save Changes </button></div></div>
 <div class="profile-grid">
-<aside class="panel profile-card reveal-left"><div class="profile-avatar">AM</div><h2>—</h2><p>VeloraGate Customer</p><span class="status-badge status-success">Active</span><div class="profile-meta"><div class="profile-meta-row"><span>Customer ID</span><strong>CUS-004218</strong></div><div class="profile-meta-row"><span>Created</span><strong>6 Jul 2026</strong></div><div class="profile-meta-row"><span>Last login</span><strong>Today, 2:08 PM</strong></div></div></aside>
-<section class="panel panel-pad reveal-right"><h2 style="margin:0 0 20px;font-size:17px">Personal information</h2><div class="form-grid"><div class="form-field"><label>Full Name</label><input class="input" data-profile-input="" disabled="" value=""/></div><div class="form-field"><label>Email Address</label><input class="input" data-profile-input="" disabled="" value=""/></div><div class="form-field"><label>Phone Number</label><input class="input" data-profile-input="" disabled="" value=""/></div><div class="form-field"><label>Account Status</label><input class="input" disabled="" value=""/></div><div class="form-field"><label>Customer ID</label><input class="input" disabled="" value=""/></div><div class="form-field"><label>Created Date</label><input class="input" disabled="" value=""/></div></div><hr style="border:0;border-top:1px solid var(--border);margin:24px 0"/><button class="btn btn-secondary" data-action="toast" data-message="Change-password design preview opened."><i data-lucide="key-round"></i> Change Password</button></section>
+<aside class="panel profile-card reveal-left"><div class="profile-avatar">{{ initials }}</div><h2>{{ customer.full_name }}</h2><p>VeloraGate Customer</p><span class="status-badge status-success">{{ user.account_status|title }}</span><div class="profile-meta"><div class="profile-meta-row"><span>Customer ID</span><strong>{{ customer_id }}</strong></div><div class="profile-meta-row"><span>Created</span><strong>{{ created_date }}</strong></div><div class="profile-meta-row"><span>Account</span><strong>{{ user.account_status|title }}</strong></div></div></aside>
+<section class="panel panel-pad reveal-right"><h2 style="margin:0 0 20px;font-size:17px">Personal information</h2><div class="form-grid"><div class="form-field"><label>Full Name</label><input class="input" data-profile-input="" disabled="" value="{{ customer.full_name }}"/></div><div class="form-field"><label>Email Address</label><input class="input" data-profile-input="" disabled="" value="{{ user.email }}"/></div><div class="form-field"><label>Phone Number</label><input class="input" data-profile-input="" disabled="" value="{{ user.phone_num or '' }}"/></div><div class="form-field"><label>Account Status</label><input class="input" disabled="" value="{{ user.account_status|title }}"/></div><div class="form-field"><label>Customer ID</label><input class="input" disabled="" value="{{ customer_id }}"/></div><div class="form-field"><label>Created Date</label><input class="input" disabled="" value="{{ created_date }}"/></div></div><hr style="border:0;border-top:1px solid var(--border);margin:24px 0"/><button class="btn btn-secondary" data-action="toast" data-message="Change-password design preview opened."><i data-lucide="key-round"></i> Change Password</button></section>
 </div>
 </section>
 </div>
@@ -123,6 +123,14 @@
 <div class="drawer-header"><div><strong>Transaction Details</strong><div class="small muted">—</div></div><button aria-label="Close drawer" class="icon-btn" data-action="close"><i data-lucide="x"></i></button></div>
 <div class="drawer-body"><span class="status-badge status-success">Successful</span><div class="detail-list" style="margin-top:22px"><div class="detail-row"><span>Reference</span><strong>—</strong></div><div class="detail-row"><span>Merchant</span><strong>—</strong></div><div class="detail-row"><span>Amount</span><strong>SGD 0.00</strong></div><div class="detail-row"><span>Payment Method</span><strong>Simulated Bank A</strong></div><div class="detail-row"><span>Created</span><strong>—</strong></div><div class="detail-row"><span>Fraud Risk</span><strong>Low after OTP verification</strong></div></div></div>
 </aside>
+<script>
+(() => {
+  const greeting = document.getElementById("customer-greeting");
+  if (!greeting) return;
+  const hour = new Date().getHours();
+  greeting.textContent = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+})();
+</script>
 <script src="https://unpkg.com/lucide@latest"></script><script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script><script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script><script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/Flip.min.js"></script><script src="https://cdn.jsdelivr.net/npm/@studio-freight/lenis@1.0.42/dist/lenis.min.js"></script><script src="https://unpkg.com/split-type"></script><script src="https://cdn.jsdelivr.net/npm/chart.js"></script><script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script><script src="https://cdn.jsdelivr.net/npm/toastify-js"></script><script src="https://cdn.jsdelivr.net/npm/flatpickr"></script><script src="{{ url_for('static', filename='js/preview.js') }}"></script>
 </body>
 </html>
