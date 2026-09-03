@@ -14,6 +14,7 @@ const VG = {
   init() {
     this.initIcons();
     this.initNavigation();
+    this.applyInitialPortalState();
     this.initMobileMenu();
     this.initSmoothScroll();
     this.initMotion();
@@ -21,6 +22,7 @@ const VG = {
     this.initPaymentMethods();
     this.initTabs();
     this.initPreviewActions();
+    this.openInitialModal();
     this.initOtpInputs();
     this.initFlatpickr();
     this.initPrism();
@@ -79,6 +81,22 @@ const VG = {
     const title = active?.dataset.title;
     const topbarTitle = document.querySelector('[data-topbar-title]');
     if (title && topbarTitle) topbarTitle.textContent = title;
+  },
+
+  applyInitialPortalState() {
+    const target = document.body.dataset.initialScreen;
+    if (!target) return;
+    const screen = document.querySelector(`[data-screen="${target}"]`);
+    if (!screen) return;
+    document.querySelectorAll('.screen').forEach((item) => item.classList.remove('active'));
+    document.querySelectorAll('[data-screen-target]').forEach((item) => item.classList.remove('active'));
+    screen.classList.add('active');
+    document.querySelectorAll(`[data-screen-target="${target}"]`).forEach((item) => item.classList.add('active'));
+  },
+
+  openInitialModal() {
+    const modalId = document.body.dataset.initialModal;
+    if (modalId) this.openModal(modalId);
   },
 
   initMobileMenu() {
@@ -382,7 +400,6 @@ const VG = {
         close: () => this.closeOverlays(),
         logout: () => this.confirmLogout(),
         editProfile: () => this.toggleProfileEdit(true),
-        saveProfile: () => this.toggleProfileEdit(false, true),
         cancelProfile: () => this.toggleProfileEdit(false),
         previewOtp: () => this.switchLocalState('checkout-state', 'otp-preview-state'),
         previewSuccess: () => this.switchLocalState('otp-preview-state', 'success-preview-state'),
@@ -443,25 +460,32 @@ const VG = {
   },
 
   confirmLogout() {
-    if (window.Swal) {
-      Swal.fire({
-        title: 'Log out of VeloraGate?',
-        text: 'Your session will end and you will return to the login screen.',
-        icon: 'question',
-        showCancelButton: true,
-        confirmButtonText: 'Logout',
-        confirmButtonColor: '#dc4353',
-        cancelButtonColor: '#667085',
-        customClass: { popup: 'vg-swal' }
-      }).then((result) => { if (result.isConfirmed) window.location.href = document.body.dataset.homeUrl || '/'; });
+    const submitLogout = () => document.getElementById('logout-form')?.requestSubmit();
+    if (!window.Swal) {
+      submitLogout();
+      return;
     }
+    Swal.fire({
+      title: 'Log out of VeloraGate?',
+      text: 'Your session will end and you will return to the login screen.',
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonText: 'Logout',
+      confirmButtonColor: '#dc4353',
+      cancelButtonColor: '#667085',
+      customClass: { popup: 'vg-swal' }
+    }).then((result) => {
+      if (result.isConfirmed) submitLogout();
+    });
   },
 
-  toggleProfileEdit(editing, saved = false) {
-    document.querySelectorAll('[data-profile-input]').forEach((input) => { input.disabled = !editing; });
+  toggleProfileEdit(editing) {
+    document.querySelectorAll('[data-profile-input]').forEach((input) => {
+      if (!editing) input.value = input.defaultValue;
+      input.disabled = !editing;
+    });
     document.querySelectorAll('[data-edit-state]').forEach((item) => item.classList.toggle('hidden', !editing));
     document.querySelectorAll('[data-view-state]').forEach((item) => item.classList.toggle('hidden', editing));
-    if (saved) this.toast('Profile changes are not persisted until the Flask backend is connected.', 'success');
   },
 
   switchLocalState(fromId, toId) {

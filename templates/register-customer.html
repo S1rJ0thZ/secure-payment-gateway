@@ -30,6 +30,7 @@
 {% endwith %}
 
 <form method="post" action="{{ url_for('customer.register') }}">
+<input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
 <div class="form-grid">
 <div class="form-field full"><label for="c-name">Full name</label><input class="input" id="c-name" name="full_name" maxlength="150" autocomplete="name" required value="{{ request.form.get('full_name', '') }}"/></div>
 <div class="form-field"><label for="c-email">Email address</label><input class="input" id="c-email" name="email" type="email" maxlength="255" autocomplete="email" required value="{{ request.form.get('email', '') }}"/></div>

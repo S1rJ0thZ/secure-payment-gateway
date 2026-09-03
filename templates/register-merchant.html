@@ -30,6 +30,7 @@
 {% endwith %}
 
 <form method="post" action="{{ url_for('merchant.register') }}">
+<input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
 <div class="form-grid">
 <div class="form-field full"><label for="m-name">Business name</label><input class="input" id="m-name" name="business_name" maxlength="200" autocomplete="organization" required value="{{ request.form.get('business_name', '') }}"/></div>
 <div class="form-field"><label for="m-reg">Business registration number</label><input class="input" id="m-reg" name="registration_num" maxlength="100" required value="{{ request.form.get('registration_num', '') }}"/></div>

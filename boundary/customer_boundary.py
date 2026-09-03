@@ -1,6 +1,7 @@
 from flask import Blueprint, flash, redirect, render_template, request, session, url_for
 
 from boundary.login_boundary import role_required
+from control.account_control import change_password, update_customer_profile
 from control.registration_control import register_customer
 from database import db
 from entity.customer import Customer
@@ -40,7 +41,8 @@ def portal():
 
     if user is None or customer is None:
         flash("Customer profile could not be found.", "error")
-        return redirect(url_for("auth.logout"))
+        session.clear()
+        return redirect(url_for("auth.login"))
 
     full_name = customer.full_name.strip()
     name_parts = full_name.split()
@@ -55,4 +57,42 @@ def portal():
         initials=initials,
         customer_id=f"CUS-{user.user_id:06d}",
         created_date=user.created_at.strftime("%d %b %Y") if user.created_at else "—",
+        initial_screen="profile" if request.args.get("screen") == "profile" else "dashboard",
+        initial_modal=(
+            "change-password-modal"
+            if request.args.get("modal") == "change-password-modal"
+            else ""
+        ),
+    )
+
+
+@customer_blueprint.post("/customer/profile")
+@role_required("customer")
+def update_profile():
+    result = update_customer_profile(
+        user_id=session["user_id"],
+        full_name=request.form.get("full_name", ""),
+        email=request.form.get("email", ""),
+        phone_num=request.form.get("phone_num", ""),
+    )
+    flash(result.message, "success" if result.success else "error")
+    return redirect(url_for("customer.portal", screen="profile"))
+
+
+@customer_blueprint.post("/customer/password")
+@role_required("customer")
+def update_password():
+    result = change_password(
+        user_id=session["user_id"],
+        current_password=request.form.get("current_password", ""),
+        new_password=request.form.get("new_password", ""),
+        confirm_password=request.form.get("confirm_password", ""),
+    )
+    flash(result.message, "success" if result.success else "error")
+    return redirect(
+        url_for(
+            "customer.portal",
+            screen="profile",
+            modal="change-password-modal" if not result.success else None,
+        )
     )

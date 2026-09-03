@@ -494,3 +494,5 @@ textarea.input { min-height: 94px; resize: vertical; }
 }
 
 .empty-table-cell{text-align:center!important;padding:42px 18px!important;color:#98a2b3!important;font-weight:600!important;background:#fff!important;}
+
+.portal-flash { margin-bottom: 18px; }
