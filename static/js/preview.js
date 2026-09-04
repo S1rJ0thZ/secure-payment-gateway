@@ -419,6 +419,9 @@ const VG = {
     });
 
     document.querySelectorAll('.overlay').forEach((overlay) => overlay.addEventListener('click', () => this.closeOverlays()));
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') this.closeOverlays();
+    });
   },
 
   openModal(id) {
@@ -444,6 +447,7 @@ const VG = {
     const drawer = document.querySelector('.drawer.open');
     const done = () => {
       document.querySelectorAll('.modal.open,.drawer.open').forEach((item) => item.classList.remove('open'));
+      document.querySelector('.sidebar')?.classList.remove('open');
       document.querySelector('.overlay')?.classList.remove('open');
       document.body.classList.remove('modal-open');
     };
@@ -526,7 +530,14 @@ const VG = {
   },
 
   copyText(value) {
-    navigator.clipboard?.writeText(value).then(() => this.toast('Copied to clipboard.', 'success')).catch(() => this.toast('Copy preview activated.'));
+    const clipboardWrite = navigator.clipboard?.writeText?.(value);
+    if (clipboardWrite) {
+      clipboardWrite
+        .then(() => this.toast('Copied to clipboard.', 'success'))
+        .catch(() => this.toast('Copy is unavailable in this browser.', 'danger'));
+      return;
+    }
+    this.toast('Copy is unavailable in this browser.', 'danger');
   },
 
   toggleFilterPanel(id) {

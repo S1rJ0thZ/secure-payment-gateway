@@ -13,6 +13,14 @@ from boundary.security import csrf_token, validate_csrf
 from database import init_database
 
 
+def _env_flag(name: str, default: bool = False) -> bool:
+    """Read a conventional boolean environment variable."""
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
 def create_app() -> Flask:
     """Create and assemble the complete VeloraGate Flask application."""
     app = Flask(__name__)
@@ -20,6 +28,7 @@ def create_app() -> Flask:
     app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    app.config["SESSION_COOKIE_SECURE"] = _env_flag("SESSION_COOKIE_SECURE")
     app.config["SESSION_REFRESH_EACH_REQUEST"] = False
 
     init_database(app)
@@ -40,4 +49,4 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=_env_flag("FLASK_DEBUG"))

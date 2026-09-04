@@ -14,13 +14,16 @@ db = SQLAlchemy()
 def _database_uri() -> str:
     """Build a SQLAlchemy URI without storing credentials in source code."""
     if database_url := os.getenv("DATABASE_URL"):
+        # SQLAlchemy needs an explicit PyMySQL driver for MySQL URLs.
+        if database_url.startswith("mysql://"):
+            return "mysql+pymysql://" + database_url.removeprefix("mysql://")
         return database_url
 
     password = os.getenv("AIVEN_DB_PASSWORD")
     if not password:
         raise RuntimeError(
             "AIVEN_DB_PASSWORD is not set. Copy .env.example to .env and add "
-            "the Aiven database password."
+            "the Aiven database password, or set DATABASE_URL."
         )
 
     user = os.getenv("AIVEN_DB_USER", "avnadmin")
@@ -34,15 +37,34 @@ def _database_uri() -> str:
     )
 
 
-def init_database(app: Flask) -> None:
-    """Attach the Aiven MySQL database connection to a Flask app."""
-    app.config["SQLALCHEMY_DATABASE_URI"] = _database_uri()
-    app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+def _engine_options(database_uri: str) -> dict:
+    """Return engine options appropriate for the selected database backend."""
+    options: dict = {
         "pool_pre_ping": True,
         "pool_recycle": 280,
-        # Aiven requires an encrypted MySQL connection. Supplying a non-empty
-        # SSL mapping makes PyMySQL negotiate TLS even without a local CA file.
-        "connect_args": {"ssl": {"check_hostname": False}},
     }
+
+    # SSL options are valid for PyMySQL but break SQLite and other drivers.
+    if database_uri.startswith(("mysql://", "mysql+pymysql://")):
+        ssl_options: dict[str, object] = {}
+        if ca_path := os.getenv("AIVEN_DB_SSL_CA"):
+            ssl_options["ca"] = ca_path
+            ssl_options["check_hostname"] = True
+        else:
+            # Preserve compatibility with Aiven setups that negotiate encrypted
+            # transport without a local CA file. Set AIVEN_DB_SSL_CA in
+            # production to verify the server certificate and hostname.
+            ssl_options["check_hostname"] = False
+
+        options["connect_args"] = {"ssl": ssl_options}
+
+    return options
+
+
+def init_database(app: Flask) -> None:
+    """Attach the configured SQLAlchemy database connection to a Flask app."""
+    database_uri = _database_uri()
+    app.config["SQLALCHEMY_DATABASE_URI"] = database_uri
+    app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = _engine_options(database_uri)
     db.init_app(app)
