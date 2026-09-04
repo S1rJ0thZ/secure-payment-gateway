@@ -29,8 +29,11 @@ class OTP(db.Model):
         )
 
     tx_ref = db.Column(
-        db.String(255), 
-        db.ForeignKey("transactions.tx_ref")
+        db.String(255),
+        # Temporarily not a ForeignKey because the transactions table has not
+        # been implemented yet. Restore db.ForeignKey("transactions.tx_ref")
+        # when that table and its SQLAlchemy entity exist.
+        nullable=True,
         )
 
     otp_hash = db.Column(

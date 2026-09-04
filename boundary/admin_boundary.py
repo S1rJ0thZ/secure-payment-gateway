@@ -1,13 +1,25 @@
 from flask import Blueprint, flash, redirect, render_template, request, session, url_for
 
 from boundary.login_boundary import role_required
+from boundary.security import client_ip_address
 from control.account_control import change_password, update_admin_profile
+from control.audit_log_control import list_audit_entity_types, list_audit_logs
 from database import db
 from entity.admin import Admin
 from entity.user import User
 
 
 admin_blueprint = Blueprint("admin", __name__)
+ADMIN_SCREENS = {
+    "dashboard",
+    "accounts",
+    "services",
+    "transactions",
+    "fraud",
+    "reports",
+    "audit",
+    "profile",
+}
 
 
 @admin_blueprint.get("/admin")
@@ -23,6 +35,13 @@ def portal():
 
     name_parts = admin.admin_name.strip().split()
     initials = "".join(part[0].upper() for part in name_parts[:2]) or "AD"
+    requested_screen = request.args.get("screen", "dashboard")
+    initial_screen = (
+        requested_screen if requested_screen in ADMIN_SCREENS else "dashboard"
+    )
+    audit_search = request.args.get("audit_search", "").strip()
+    audit_role = request.args.get("audit_role", "").strip().lower()
+    audit_entity_type = request.args.get("audit_entity_type", "").strip()
 
     return render_template(
         "admin.html",
@@ -31,12 +50,21 @@ def portal():
         initials=initials,
         admin_id=f"ADM-{user.user_id:06d}",
         created_date=user.created_at.strftime("%d %b %Y") if user.created_at else "—",
-        initial_screen="profile" if request.args.get("screen") == "profile" else "dashboard",
+        initial_screen=initial_screen,
         initial_modal=(
             "change-password-modal"
             if request.args.get("modal") == "change-password-modal"
             else ""
         ),
+        audit_logs=list_audit_logs(
+            search=audit_search,
+            actor_role=audit_role,
+            entity_type=audit_entity_type,
+        ),
+        audit_entity_types=list_audit_entity_types(),
+        audit_search=audit_search,
+        audit_role=audit_role,
+        audit_entity_type=audit_entity_type,
     )
 
 
@@ -48,6 +76,7 @@ def update_profile():
         admin_name=request.form.get("admin_name", ""),
         email=request.form.get("email", ""),
         phone_num=request.form.get("phone_num", ""),
+        ip_address=client_ip_address(),
     )
     flash(result.message, "success" if result.success else "error")
     return redirect(url_for("admin.portal", screen="profile"))
@@ -61,6 +90,7 @@ def update_password():
         current_password=request.form.get("current_password", ""),
         new_password=request.form.get("new_password", ""),
         confirm_password=request.form.get("confirm_password", ""),
+        ip_address=client_ip_address(),
     )
     flash(result.message, "success" if result.success else "error")
     return redirect(

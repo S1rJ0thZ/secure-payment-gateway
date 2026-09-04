@@ -1,6 +1,6 @@
 # VeloraGate Flask Frontend
 
-VeloraGate is a Flask application with separate customer, merchant and administrator portals. Account registration, login, profile updates and password changes use the Flask/SQLAlchemy backend. Payment, OTP, reporting, API credential and fraud-management screens that do not yet have backend services remain clearly marked preview interactions.
+VeloraGate is a Flask application with separate customer, merchant and administrator portals. Account registration, email OTP activation, login, profile updates, password changes and merchant API credential management use the Flask/SQLAlchemy backend. Payment, reporting and fraud-management screens that do not yet have backend services remain clearly marked preview interactions.
 
 ## Run
 
@@ -12,7 +12,8 @@ pip install -r requirements.txt
 ```
 
 3. Copy `.env.example` to `.env` and configure either `DATABASE_URL` or the Aiven MySQL variables.
-4. Start the application:
+4. Run `schema_merchant_api_keys.sql` and `schema_audit_logs.sql` once in the Aiven Query Editor to create the merchant credential and audit-history tables.
+5. Start the application:
 
 ```bash
 python app.py
@@ -41,8 +42,10 @@ The application will no longer apply MySQL-specific TLS connection arguments to 
 - `static/css/` — homepage and portal styles
 - `static/js/` — homepage motion and portal preview interactions
 - `static/assets/` — VeloraGate logo
-- `test_create_account.py` — interactive helper for creating a test account in the configured database
+- `test/test_create_account.py` — interactive helper for creating and OTP-verifying a test account
+- `schema_merchant_api_keys.sql` — one-time MySQL schema for issued merchant API credentials
+- `schema_audit_logs.sql` — one-time MySQL schema for append-only activity history
 
 ## Security notes
 
-All state-changing Flask forms use CSRF tokens. Passwords are hashed with Werkzeug before storage. Do not commit `.env`, database passwords, CA private material or production secret keys. The included `.gitignore` already excludes `.env`.
+All state-changing Flask forms use CSRF tokens. Passwords and merchant API secrets are hashed with Werkzeug before storage. An API secret is shown only in the response that creates or rotates it; a lost secret must be rotated. Security and account activity is written to the append-only audit history without storing passwords, OTP codes or API secrets. Do not commit `.env`, database passwords, API secrets, CA private material or production secret keys. The included `.gitignore` already excludes `.env`.

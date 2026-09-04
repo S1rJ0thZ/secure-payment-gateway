@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Checkout</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+        }
+        body {
+            max-width: 760px;
+            margin: 40px auto;
+            padding: 0 20px;
+            background-color: #f7f9fa;
+            color: #222;
+        }
+        .box {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+        }
+        h1 {
+            margin-bottom: 24px;
+            text-align: center;
+        }
+        h2 {
+            margin: 28px 0 16px;
+            font-size: 19px;
+        }
+        .item {
+            display: flex;
+            justify-content: space-between;
+            gap: 20px;
+            padding: 12px 0;
+            color: #444;
+            border-bottom: 1px solid #eee;
+        }
+        .total {
+            margin-top: 20px;
+            padding-top: 16px;
+            font-size: 22px;
+            font-weight: bold;
+            color: #d03b3b;
+        }
+        .field {
+            margin-bottom: 16px;
+        }
+        .field-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 14px;
+        }
+        label {
+            display: block;
+            margin-bottom: 6px;
+            color: #374151;
+            font-weight: 600;
+        }
+        input {
+            width: 100%;
+            padding: 11px 12px;
+            border: 1px solid #d1d5db;
+            border-radius: 7px;
+            font-size: 16px;
+        }
+        input:focus {
+            outline: 2px solid #bfdbfe;
+            border-color: #2563eb;
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            color: white;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .card-button {
+            background-color: #2563eb;
+        }
+        .card-button:hover {
+            background-color: #1d4ed8;
+        }
+        .veloragate-button {
+            background-color: #111827;
+        }
+        .veloragate-button:hover {
+            background-color: #374151;
+        }
+        .divider {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin: 26px 0;
+            color: #6b7280;
+        }
+        .divider::before,
+        .divider::after {
+            content: "";
+            height: 1px;
+            flex: 1;
+            background: #d1d5db;
+        }
+        .notice,
+        .flash {
+            padding: 12px 14px;
+            border-radius: 7px;
+            margin-bottom: 18px;
+        }
+        .notice {
+            background: #fff7ed;
+            color: #9a3412;
+            font-size: 14px;
+        }
+        .flash {
+            background: #dcfce7;
+            color: #166534;
+        }
+        .flash.error {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+        .back-link {
+            display: inline-block;
+            margin-bottom: 18px;
+            color: #2563eb;
+            text-decoration: none;
+        }
+        @media (max-width: 520px) {
+            .field-row {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+<a class="back-link" href="{{ url_for('index') }}">← Back to shop</a>
+<div class="box">
+    <h1>Checkout</h1>
+
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+        <div class="flash {{ category }}">{{ message }}</div>
+    {% endfor %}
+
+    {% for item in cart %}
+        <div class="item">
+            <span>{{ item.name }}</span>
+            <span>SGD {{ item.price }}</span>
+        </div>
+    {% endfor %}
+
+    <div class="total">Total: SGD {{ total }}</div>
+
+    <h2>Pay by card</h2>
+    <div class="notice">
+        Test checkout only. Use 4242 4242 4242 4242, a future expiry date,
+        and any three-digit security code. Never enter a real card.
+    </div>
+
+    <form method="POST" action="{{ url_for('process_card_payment') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+
+        <div class="field">
+            <label for="cardholder_name">Name on card</label>
+            <input id="cardholder_name" name="cardholder_name" type="text"
+                   autocomplete="cc-name" required>
+        </div>
+
+        <div class="field">
+            <label for="card_number">Card number</label>
+            <input id="card_number" name="card_number" type="text"
+                   inputmode="numeric" autocomplete="cc-number"
+                   placeholder="4242 4242 4242 4242" required>
+        </div>
+
+        <div class="field-row">
+            <div class="field">
+                <label for="expiry">Expiry (MM/YY)</label>
+                <input id="expiry" name="expiry" type="text"
+                       inputmode="numeric" autocomplete="cc-exp"
+                       placeholder="12/30" required>
+            </div>
+            <div class="field">
+                <label for="security_code">Security code</label>
+                <input id="security_code" name="security_code" type="password"
+                       inputmode="numeric" autocomplete="cc-csc"
+                       maxlength="4" required>
+            </div>
+        </div>
+
+        <button class="card-button" type="submit">Pay SGD {{ total }} by Card</button>
+    </form>
+
+    {% if veloragate_enabled %}
+        <div class="divider">or</div>
+        <form method="POST" action="{{ url_for('process_veloragate_payment') }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <button class="veloragate-button" type="submit">Pay with VeloraGate</button>
+        </form>
+    {% endif %}
+</div>
+</body>
+</html>

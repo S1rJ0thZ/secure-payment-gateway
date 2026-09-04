@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html class="no-js" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Verify Email — VeloraGate</title>
+<link href="{{ url_for('static', filename='css/styles.css') }}" rel="stylesheet"/>
+</head>
+<body class="auth-body" data-home-url="{{ url_for('home.index') }}">
+<main class="auth-shell">
+<section class="auth-visual">
+<img alt="VeloraGate" class="auth-brand" src="{{ url_for('static', filename='assets/veloragate-logo.svg') }}"/>
+<div aria-hidden="true" class="auth-art"><div class="security-orbit"><span class="orbit-node n1"></span><span class="orbit-node n2"></span><span class="orbit-node n3"></span></div></div>
+<div class="auth-copy">
+<h1>Verify your email address.</h1>
+<p>Your account stays inactive until the six-digit code sent to your email is verified.</p>
+<div class="auth-trust"><span class="trust-item"><i data-lucide="mail-check"></i> Email verification</span><span class="trust-item"><i data-lucide="clock-3"></i> 3-minute expiry</span><span class="trust-item"><i data-lucide="shield-check"></i> 3 attempts</span></div>
+</div>
+</section>
+
+<section class="auth-card-wrap">
+<div class="auth-card" style="max-width:500px">
+<h2>Enter verification code</h2>
+<p>We sent a six-digit OTP to <strong>{{ email }}</strong>.</p>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+    <div class="auth-flash auth-flash-{{ category }}" role="status">{{ message }}</div>
+  {% endfor %}
+{% endwith %}
+
+<form method="post" action="{{ url_for('auth.verify_registration') }}">
+<input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+<div class="form-field full">
+<label for="registration-otp">Six-digit OTP</label>
+<input class="input" id="registration-otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required autofocus/>
+</div>
+<div class="auth-actions">
+<button class="btn btn-primary" type="submit">Verify and Activate Account</button>
+<a class="btn btn-secondary" href="{{ url_for('auth.login') }}">Back to Login</a>
+</div>
+</form>
+
+<form method="post" action="{{ url_for('auth.resend_registration_otp') }}" style="margin-top:16px">
+<input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+<button class="btn btn-secondary" type="submit" style="width:100%">Send a New OTP</button>
+</form>
+</div>
+</section>
+</main>
+<script src="https://unpkg.com/lucide@latest"></script>
+<script>if (window.lucide) { window.lucide.createIcons(); }</script>
+</body>
+</html>

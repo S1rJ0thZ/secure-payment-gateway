@@ -11,7 +11,11 @@ from flask import (
     url_for,
 )
 
+from boundary.security import client_ip_address
+from control.audit_log_control import record_audit_log
 from control.login_control import authenticate_user
+from control.otp_control import create_otp
+from control.registration_control import verify_registration_otp
 from database import db
 from entity.user import User
 
@@ -23,6 +27,26 @@ ROLE_ENDPOINTS = {
     "merchant": "merchant.portal",
     "admin": "admin.portal",
 }
+
+
+def begin_email_verification(user: User):
+    """Remember the pending account and send it a fresh registration OTP."""
+    session.clear()
+    session["pending_verification_user_id"] = user.user_id
+    session["pending_verification_email"] = user.email
+
+    otp_created, message = create_otp(
+        user.user_id, ip_address=client_ip_address()
+    )
+    flash(message, "success" if otp_created else "error")
+    return redirect(url_for("auth.verify_registration"))
+
+
+def _pending_verification_user() -> User | None:
+    user_id = session.get("pending_verification_user_id")
+    if user_id is None:
+        return None
+    return db.session.get(User, user_id)
 
 
 def role_required(required_role: str):
@@ -70,9 +94,12 @@ def login():
     result = authenticate_user(
         email=request.form.get("email", ""),
         password=request.form.get("password", ""),
+        ip_address=client_ip_address(),
     )
 
     if not result.success:
+        if result.user is not None and result.user.account_status == "inactive":
+            return begin_email_verification(result.user)
         flash(result.message, "error")
         return redirect(url_for("auth.login"))
 
@@ -88,8 +115,81 @@ def login():
     return redirect(url_for(endpoint))
 
 
+@login_blueprint.route("/verify-registration", methods=["GET", "POST"])
+def verify_registration():
+    user = _pending_verification_user()
+    if user is None:
+        session.pop("pending_verification_user_id", None)
+        session.pop("pending_verification_email", None)
+        flash("Start registration or log in to request a verification code.", "info")
+        return redirect(url_for("auth.login"))
+
+    if user.account_status == "active":
+        session.pop("pending_verification_user_id", None)
+        session.pop("pending_verification_email", None)
+        flash("Your account is already active. You can log in.", "success")
+        return redirect(url_for("auth.login"))
+
+    if request.method == "POST":
+        otp = request.form.get("otp", "").strip()
+        result = None
+        if len(otp) == 6 and otp.isdigit():
+            result = verify_registration_otp(
+                user_id=user.user_id,
+                otp=otp,
+                ip_address=client_ip_address(),
+            )
+
+        if result is not None and result.success:
+            session.pop("pending_verification_user_id", None)
+            session.pop("pending_verification_email", None)
+            flash(result.message, "success")
+            return redirect(url_for("auth.login"))
+
+        flash(
+            result.message
+            if result is not None
+            else "The OTP must contain exactly six digits.",
+            "error",
+        )
+        return render_template(
+            "verify-registration.html",
+            email=session.get("pending_verification_email", user.email),
+        ), 400
+
+    return render_template(
+        "verify-registration.html",
+        email=session.get("pending_verification_email", user.email),
+    )
+
+
+@login_blueprint.post("/verify-registration/resend")
+def resend_registration_otp():
+    user = _pending_verification_user()
+    if user is None or user.account_status != "inactive":
+        flash("There is no inactive account waiting for verification.", "error")
+        return redirect(url_for("auth.login"))
+
+    otp_created, message = create_otp(
+        user.user_id, ip_address=client_ip_address()
+    )
+    flash(message, "success" if otp_created else "error")
+    return redirect(url_for("auth.verify_registration"))
+
+
 @login_blueprint.post("/logout")
 def logout():
+    user_id = session.get("user_id")
+    if user_id is not None:
+        record_audit_log(
+            action="logout.succeeded",
+            entity_type="user",
+            actor_id=user_id,
+            target_id=user_id,
+            entity_id=user_id,
+            ip_address=client_ip_address(),
+            metadata={"result": "success"},
+        )
     session.clear()
     flash("You have been logged out.", "info")
     return redirect(url_for("auth.login"))
