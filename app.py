@@ -5,6 +5,7 @@ from datetime import timedelta
 from flask import Flask
 
 from boundary.admin_boundary import admin_blueprint
+from boundary.bank_boundary import bank_blueprint
 from boundary.customer_boundary import customer_blueprint
 from boundary.home_boundary import home_blueprint
 from boundary.login_boundary import login_blueprint
@@ -41,6 +42,7 @@ def create_app() -> Flask:
     app.register_blueprint(customer_blueprint)
     app.register_blueprint(merchant_blueprint)
     app.register_blueprint(admin_blueprint)
+    app.register_blueprint(bank_blueprint)
 
     return app
 
