@@ -5,6 +5,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.security import generate_password_hash
 
+from control.audit_log_control import record_audit_log
+from control.otp_control import validate_otp
 from database import db
 from entity.customer import Customer
 from entity.merchant import Merchant
@@ -19,6 +21,40 @@ class RegistrationResult:
     success: bool
     message: str
     user: User | None = None
+
+
+def verify_registration_otp(
+    *, user_id: int, otp: str, ip_address: str | None = None
+) -> RegistrationResult:
+    """Activate an inactive account after generic OTP validation succeeds."""
+    try:
+        if not validate_otp(user_id, otp, commit=False):
+            # Persist a failed attempt or expiry update made by the OTP service.
+            db.session.commit()
+            return RegistrationResult(False, "The OTP is incorrect, expired, or inactive.")
+
+        user = db.session.get(User, user_id)
+        if user is None or user.account_status != "inactive":
+            db.session.rollback()
+            return RegistrationResult(False, "The inactive account could not be found.")
+
+        user.account_status = "active"
+        db.session.commit()
+        record_audit_log(
+            action="account.activated",
+            entity_type="user",
+            actor_id=user.user_id,
+            target_id=user.user_id,
+            entity_id=user.user_id,
+            ip_address=ip_address,
+            metadata={"role": user.role, "result": "success"},
+        )
+        return RegistrationResult(True, "Email verified. Your account is now active.", user)
+    except SQLAlchemyError:
+        db.session.rollback()
+        return RegistrationResult(
+            False, "Account verification is temporarily unavailable. Please try again."
+        )
 
 
 def _clean(value: str | None) -> str:
@@ -58,6 +94,7 @@ def register_customer(
     password: str,
     confirm_password: str,
     accepted_terms: bool,
+    ip_address: str | None = None,
 ) -> RegistrationResult:
     """Create the users + customers rows in one database transaction."""
     full_name = _clean(full_name)
@@ -87,14 +124,26 @@ def register_customer(
             email=email,
             phone_num=phone_num or None,
             password_hash=generate_password_hash(password),
-            account_status="active",
+            account_status="inactive",
             role="customer",
         )
         db.session.add(user)
         db.session.flush()
         db.session.add(Customer(user_id=user.user_id, full_name=full_name))
         db.session.commit()
-        return RegistrationResult(True, "Customer account created successfully. You can now log in.", user)
+        record_audit_log(
+            action="account.registered",
+            entity_type="user",
+            target_id=user.user_id,
+            entity_id=user.user_id,
+            ip_address=ip_address,
+            metadata={"role": "customer", "result": "success"},
+        )
+        return RegistrationResult(
+            True,
+            "Customer account created. Verify the emailed OTP to activate it.",
+            user,
+        )
     except IntegrityError:
         db.session.rollback()
         return RegistrationResult(False, "An account with those details already exists.")
@@ -113,6 +162,7 @@ def register_merchant(
     phone_num: str,
     password: str,
     confirm_password: str,
+    ip_address: str | None = None,
 ) -> RegistrationResult:
     """Create the users + merchants rows in one database transaction."""
     business_name = _clean(business_name)
@@ -153,7 +203,7 @@ def register_merchant(
             email=email,
             phone_num=phone_num or None,
             password_hash=generate_password_hash(password),
-            account_status="active",
+            account_status="inactive",
             role="merchant",
         )
         db.session.add(user)
@@ -168,7 +218,19 @@ def register_merchant(
             )
         )
         db.session.commit()
-        return RegistrationResult(True, "Merchant account created successfully. You can now log in.", user)
+        record_audit_log(
+            action="account.registered",
+            entity_type="user",
+            target_id=user.user_id,
+            entity_id=user.user_id,
+            ip_address=ip_address,
+            metadata={"role": "merchant", "result": "success"},
+        )
+        return RegistrationResult(
+            True,
+            "Merchant account created. Verify the emailed OTP to activate it.",
+            user,
+        )
     except IntegrityError:
         db.session.rollback()
         return RegistrationResult(False, "An account with those details already exists.")

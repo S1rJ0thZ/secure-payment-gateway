@@ -1,282 +1,179 @@
-# OTP control module
-#
-# Functions:
-#   * generate_otp_code()
-#   * hash_otp()
-#   * create_and_store_otp()
-#
-# Ideas:
-#   * For validate_otp() add a status (type: enum)  --> Explain the type of failure + Allow boundary to decide what action to take (eg. lock the account, write to audit logs etc.)
-#
-# File name: otp.py
+"""Create, deliver, and validate one-time passwords."""
 
-
-import sys
 import logging
-
 import secrets
-import bcrypt   
 import string
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, update, and_, or_
-from sqlalchemy import exc
+import bcrypt
+from sqlalchemy import select, update
+from sqlalchemy.exc import SQLAlchemyError
 
 from control.email_control import send_otp_email
-
-
-# sys.path.append(os.path.abspath(os.path))
-
+from control.audit_log_control import record_audit_log
 from database import db
 from entity.otp import OTP
 from entity.user import User
 
-'''
-Add to requirements.txt
-* bcrypt
-'''
-
-
-# Set up logging to output to stderr
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s]\tModule:%(name)s\n%(message)s",
-    stream=sys.stderr
-)
 
 logger = logging.getLogger(__name__)
 
+OTP_LENGTH = 6
+OTP_VALID_MINUTES = 3
+OTP_MAX_ATTEMPTS = 3
 
-# Generate crypto secure random 6 digit otp
-def generate_otp_code(length:int=6) -> str:
-    # Use python secrets module to generate OTP
-    #   secret.choice(SetOfChars)  --> Choose a single crypto secure random char from a set
-    #   "".join(lst)    --> Join elements in list into a string with separator ""
-    otp = "".join((secrets.choice(string.digits) for _ in range(length)))
 
-    # Return raw otp
-    return otp
-    
+def _utc_now_without_timezone() -> datetime:
+    """Return UTC compatible with MySQL DATETIME, which has no timezone data."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
-# Get otp hash value
+
+def generate_otp_code(length: int = OTP_LENGTH) -> str:
+    """Generate a cryptographically secure numeric OTP."""
+    return "".join(secrets.choice(string.digits) for _ in range(length))
+
+
 def hash_otp(otp: str) -> str:
-    # bcrypt.gensalt()  ->  Generates a random salt (Returns bytes object)
-    salt = bcrypt.gensalt()
-
-    # bcrypt.hashpw(secret, salt)    ->  Hash a secret/password
-    #   * secret (bytes object)
-    #   * salt (bytes object)
-    #
-    # Returns: algo + costFactor + salt + hash (bytes object)
-    #
-    # Encode otp string to bytes object
-    hashed_otp = bcrypt.hashpw(otp.encode('utf-8'), salt).decode('utf-8')
-
-    return hashed_otp
+    """Hash an OTP so the plaintext code is never stored in the database."""
+    return bcrypt.hashpw(otp.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 
-
-
-# Workflow: Generate OTP for a user, store the OTP in db and Send the OTP email to the user
-def create_otp(user_id:int, tx_ref:str=None) -> bool:
-    # Initialize variables
-    otp_length = 6
-    valid_minutes = 3
-
-    # Generate new otp
-    otp = generate_otp_code(otp_length)
-    # Hash otp
-    otp_hash = hash_otp(otp)
-
-    # Get expiry time (3 mins)
-    expiry_time = datetime.now(timezone.utc) + timedelta(minutes=valid_minutes)
-    expiry_time = expiry_time.isoformat()
-
-
-    # Invalidate user's previous otps
-    #   * Check for the user's previous active otps and update 'is_active' to False
-    # 
-    # db.session.scalar(query)  --> Returns a list of models
-    deactivate_old_otps = update(OTP).where(
-                                        OTP.user_id == user_id, 
-                                        OTP.is_active == True
-                                ).values(is_active=False)
-
+def create_otp(
+    user_id: int,
+    tx_ref: str | None = None,
+    ip_address: str | None = None,
+) -> tuple[bool, str]:
+    """Create one active OTP and email its plaintext value to the user."""
     try:
-        # Execute UPDATE statement
-        deactivation_result = db.session.execute(deactivate_old_otps)
-
-    except exc.SQLAlchemyError as e:
-        db.session.rollback()   # Prevent data poisoning
-        logger.error(f"Database execution failed: {e}")
-        return False
-
-
-    # Create and insert new OTP record in otp table 
-    # 
-    # Parameters: otp_id, user_id, tx_ref, otp_hash, expiry_time, attempts_count, is_active
-    try:
-        new_otp = OTP(user_id=user_id, tx_ref=tx_ref, otp_hash=otp_hash, expiry_time=expiry_time)
-        insert_record = db.session.add(new_otp)     # Place OTP object into session's internal tracker
-
-        # Execute INSERT statement
-        db.session.commit()
-
-    except exc.SQLAlchemyError as e:
-        db.session.rollback()   # Prevent data poisoning
-        logger.error(f"Database commit failed: {e}")
-        return False
-
-
-    # Send otp to user
-    try:
-        get_user_email = select(User.email).where(User.user_id == user_id)
-        user_email = db.session.execute(get_user_email).scalar_one_or_none()
-
-    except exc.SQLAlchemyError as e:
-        logger.error(f"Database execution failed: {e}")
-        return False
+        user_email = db.session.execute(
+            select(User.email).where(User.user_id == user_id)
+        ).scalar_one_or_none()
+    except SQLAlchemyError:
+        db.session.rollback()
+        logger.exception("Could not look up the OTP recipient for user %s", user_id)
+        return False, "The account email could not be loaded"
 
     if not user_email:
-        logger.error(f"No email record")
-        return False
+        return False, "No email address was found for that account"
 
-    email_sent = send_otp_email(user_email, otp)    # Send otp email to the user's email
+    otp = generate_otp_code()
+    new_otp = OTP(
+        user_id=user_id,
+        tx_ref=tx_ref,
+        otp_hash=hash_otp(otp),
+        expiry_time=_utc_now_without_timezone()
+        + timedelta(minutes=OTP_VALID_MINUTES),
+        attempts_count=OTP_MAX_ATTEMPTS,
+        is_active=True,
+    )
 
-
-    return True, 'OTP successfully created'    # All operations successful
-
-
-
-
-# Validate user input against active database
-def validate_otp(user_id:int, user_input:str) -> bool:
-    # Intialize variables
-    current_time = datetime.now(timezone.utc)
-
-    # Search db and retrieve the active otp row based on current user_id
-    get_otp_record = select(OTP).where(
-                        OTP.user_id == user_id,
-                        OTP.is_active == True
-                    )
-    
     try:
-        # Execute the SELECT statement
-        #   db.session.scalars(statement)   --> Returns an iterable
-        #   one_or_none()   --> Returns either 1 record or return None (Only one active OTP per user at any one time)
-        record = db.session.scalars(get_otp_record).one_or_none()
+        db.session.execute(
+            update(OTP)
+            .where(OTP.user_id == user_id, OTP.is_active.is_(True))
+            .values(is_active=False)
+        )
+        db.session.add(new_otp)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        logger.exception("Could not store an OTP for user %s", user_id)
+        return False, "The OTP could not be stored"
 
-        # We can do more robust error handling later`
-        '''
-        except exc.DBAPIError as e:
-            db.session.rollback()
-            record = None
-            print()
-        '''
+    try:
+        email_sent = send_otp_email(user_email, otp)
+    except Exception:
+        logger.exception("Unexpected OTP email failure for user %s", user_id)
+        email_sent = False
 
-    except exc.SQLAlchemyError as e:
-        db.session.rollback()   # Prevents database session from locking
-        record = None
-        logger.error(f"Database execution failed: {e}")
-
-
-    # Check if OTP record exists
-    if record is None:
-        print("No valid OTP record found")
-        return False
-
-
-    # Run Validation Checks for OTP
-
-    # Check attempt_count and otp expiry before validation step
-    if current_time > record.expiry_time or record.attempts_count <= 0:
-
-        # DONT do loops to retry the commit, Need to fix the issue first or the commit wont work (DANGENROUS)
-        '''
-        # Keep trying to deactivate otp until it works
-        successful = False
-
-        while not successful:    
-        ''' 
+    if not email_sent:
         try:
-            # Deactivate OTP
-            record.is_active = False
+            new_otp.is_active = False
             db.session.commit()
-
-        except exc.SQLAlchemyError as e:
+        except SQLAlchemyError:
             db.session.rollback()
-            logger.error(f"Database update failed: {e}")
-        '''
-        else:
-            successful = True   # Set deactivation status to success
-        '''
+            logger.exception("Could not deactivate an undelivered OTP for user %s", user_id)
+        return False, "The verification email could not be sent"
 
-        # Return false since attempt count exceeded
+    record_audit_log(
+        action="otp.issued",
+        entity_type="otp",
+        target_id=user_id,
+        entity_id=new_otp.otp_id,
+        ip_address=ip_address,
+        metadata={
+            "purpose": "transaction" if tx_ref else "registration",
+            "result": "success",
+        },
+    )
+    return True, "OTP successfully issued"
+
+
+def _normalise_expiry(expiry_time: datetime) -> datetime:
+    if expiry_time.tzinfo is None:
+        return expiry_time
+    return expiry_time.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _persist_otp_change(commit: bool) -> None:
+    if commit:
+        db.session.commit()
+    else:
+        db.session.flush()
+
+
+def validate_otp(user_id: int, user_input: str, *, commit: bool = True) -> bool:
+    """Validate and consume an OTP without performing its business action."""
+    try:
+        record = db.session.scalars(
+            select(OTP).where(
+                OTP.user_id == user_id,
+                OTP.is_active.is_(True),
+            )
+        ).one_or_none()
+    except SQLAlchemyError:
+        db.session.rollback()
+        logger.exception("Could not load the active OTP for user %s", user_id)
         return False
 
+    if record is None:
+        return False
 
-    # Validate OTP hash
-    #   bcrypt.checkpw(input, otp_hash)   --> Concat user_input with salt, hash and compare ( hash(user_input + salt) )
-    #       Parameters: 
-    #           * input     (bytes)
-    #           * otp_hash  (bytes)
-    valid = bcrypt.checkpw(user_input.encode('utf-8'), record.otp_hash.encode('utf-8'))
+    expired = _utc_now_without_timezone() > _normalise_expiry(record.expiry_time)
+    attempts_exhausted = record.attempts_count <= 0
+    if expired or attempts_exhausted:
+        try:
+            record.is_active = False
+            _persist_otp_change(commit)
+        except SQLAlchemyError:
+            db.session.rollback()
+            logger.exception("Could not deactivate an expired OTP for user %s", user_id)
+        return False
+
+    try:
+        valid = bcrypt.checkpw(
+            user_input.encode("utf-8"), record.otp_hash.encode("utf-8")
+        )
+    except (AttributeError, TypeError, ValueError):
+        valid = False
 
     if not valid:
+        record.attempts_count = max(record.attempts_count - 1, 0)
+        if record.attempts_count == 0:
+            record.is_active = False
         try:
-            # Decrement attempt_counts if otp is wrong
-            record.attempts_count = max(record.attempts_count - 1, 0)      # Can set directly as object instance is attached to session's 'Identity map' (Changes get tracked by session)
-
-            # Check attempts_count again
-            if record.attempts_count <= 0:
-                # Deactivate OTP
-                record.is_active = False
-
-            db.session.commit()     # Commit all changes to db
-    
-        except exc.SQLAlchemyError as e:
+            _persist_otp_change(commit)
+        except SQLAlchemyError:
             db.session.rollback()
-            logger.error(f"Database update failed: {e}")
-
-        # Return false since user enter invalid otp
+            logger.exception("Could not update OTP attempts for user %s", user_id)
         return False
 
-    else:
-        # Validated OTP is deactivated as well
-        try:
-            record.is_active = False
-            db.session.commit()
+    try:
+        record.is_active = False
+        _persist_otp_change(commit)
+    except SQLAlchemyError:
+        db.session.rollback()
+        logger.exception("Could not complete OTP verification for user %s", user_id)
+        return False
 
-        except exc.SQLAlchemyError as e:
-            db.session.rollback()
-            logger.error(f"Database update failed: {e}")
-
-        # If all checks pass, return true
-        return True
-
-
-
-
-# Call only for testing
-def main():
-    '''
-    # Test generate_otp
-    otp = generate_otp_code(6)
-
-    print(otp)  
-    
-
-    return
-    '''
-    # Cannot run tests here cuz initialization order is:
-    #   1) app
-    #   2) db
-    #   3) everything else
-    #
-    # No db means cant test
-
-
-
-
-if __name__ == "__main__":
-    main()
+    return True

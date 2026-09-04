@@ -7,6 +7,11 @@ from flask import abort, request, session
 _CSRF_SESSION_KEY = "_csrf_token"
 
 
+def client_ip_address() -> str | None:
+    """Return the directly connected client address for audit records."""
+    return request.remote_addr
+
+
 def csrf_token() -> str:
     """Return the current session's CSRF token, creating one when needed."""
     token = session.get(_CSRF_SESSION_KEY)

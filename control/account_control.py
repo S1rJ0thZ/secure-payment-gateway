@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from control.audit_log_control import record_audit_log
 from database import db
 from entity.admin import Admin
 from entity.customer import Customer
@@ -45,7 +46,12 @@ def _email_is_taken_by_another_user(email: str, user_id: int) -> bool:
 
 
 def update_customer_profile(
-    *, user_id: int, full_name: str, email: str, phone_num: str
+    *,
+    user_id: int,
+    full_name: str,
+    email: str,
+    phone_num: str,
+    ip_address: str | None = None,
 ) -> AccountResult:
     full_name = _clean(full_name)
     email = _clean(email).lower()
@@ -70,6 +76,15 @@ def update_customer_profile(
         user.phone_num = phone_num or None
         customer.full_name = full_name
         db.session.commit()
+        record_audit_log(
+            action="profile.updated",
+            entity_type="user",
+            actor_id=user_id,
+            target_id=user_id,
+            entity_id=user_id,
+            ip_address=ip_address,
+            metadata={"role": "customer", "result": "success"},
+        )
         return AccountResult(True, "Profile updated successfully.")
     except IntegrityError:
         db.session.rollback()
@@ -88,6 +103,7 @@ def update_merchant_profile(
     email: str,
     poc: str,
     phone_num: str,
+    ip_address: str | None = None,
 ) -> AccountResult:
     business_name = _clean(business_name)
     registration_num = _clean(registration_num)
@@ -128,6 +144,15 @@ def update_merchant_profile(
         merchant.business_type = business_type
         merchant.poc = poc or None
         db.session.commit()
+        record_audit_log(
+            action="profile.updated",
+            entity_type="user",
+            actor_id=user_id,
+            target_id=user_id,
+            entity_id=user_id,
+            ip_address=ip_address,
+            metadata={"role": "merchant", "result": "success"},
+        )
         return AccountResult(True, "Profile updated successfully.")
     except IntegrityError:
         db.session.rollback()
@@ -138,7 +163,12 @@ def update_merchant_profile(
 
 
 def update_admin_profile(
-    *, user_id: int, admin_name: str, email: str, phone_num: str
+    *,
+    user_id: int,
+    admin_name: str,
+    email: str,
+    phone_num: str,
+    ip_address: str | None = None,
 ) -> AccountResult:
     admin_name = _clean(admin_name)
     email = _clean(email).lower()
@@ -163,6 +193,15 @@ def update_admin_profile(
         user.phone_num = phone_num or None
         admin.admin_name = admin_name
         db.session.commit()
+        record_audit_log(
+            action="profile.updated",
+            entity_type="user",
+            actor_id=user_id,
+            target_id=user_id,
+            entity_id=user_id,
+            ip_address=ip_address,
+            metadata={"role": "admin", "result": "success"},
+        )
         return AccountResult(True, "Profile updated successfully.")
     except IntegrityError:
         db.session.rollback()
@@ -173,7 +212,12 @@ def update_admin_profile(
 
 
 def change_password(
-    *, user_id: int, current_password: str, new_password: str, confirm_password: str
+    *,
+    user_id: int,
+    current_password: str,
+    new_password: str,
+    confirm_password: str,
+    ip_address: str | None = None,
 ) -> AccountResult:
     if not current_password or not new_password or not confirm_password:
         return AccountResult(False, "Complete all password fields.")
@@ -201,6 +245,15 @@ def change_password(
 
         user.password_hash = generate_password_hash(new_password)
         db.session.commit()
+        record_audit_log(
+            action="password.changed",
+            entity_type="user",
+            actor_id=user_id,
+            target_id=user_id,
+            entity_id=user_id,
+            ip_address=ip_address,
+            metadata={"role": user.role, "result": "success"},
+        )
         return AccountResult(True, "Password changed successfully.")
     except SQLAlchemyError:
         db.session.rollback()

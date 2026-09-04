@@ -1,6 +1,7 @@
 from flask import Blueprint, flash, redirect, render_template, request, session, url_for
 
-from boundary.login_boundary import role_required
+from boundary.login_boundary import begin_email_verification, role_required
+from boundary.security import client_ip_address
 from control.account_control import change_password, update_customer_profile
 from control.registration_control import register_customer
 from database import db
@@ -23,11 +24,11 @@ def register():
         password=request.form.get("password", ""),
         confirm_password=request.form.get("confirm_password", ""),
         accepted_terms=request.form.get("terms") == "on",
+        ip_address=client_ip_address(),
     )
 
     if result.success:
-        flash(result.message, "success")
-        return redirect(url_for("auth.login"))
+        return begin_email_verification(result.user)
 
     flash(result.message, "error")
     return render_template("register-customer.html"), 400
@@ -74,6 +75,7 @@ def update_profile():
         full_name=request.form.get("full_name", ""),
         email=request.form.get("email", ""),
         phone_num=request.form.get("phone_num", ""),
+        ip_address=client_ip_address(),
     )
     flash(result.message, "success" if result.success else "error")
     return redirect(url_for("customer.portal", screen="profile"))
@@ -87,6 +89,7 @@ def update_password():
         current_password=request.form.get("current_password", ""),
         new_password=request.form.get("new_password", ""),
         confirm_password=request.form.get("confirm_password", ""),
+        ip_address=client_ip_address(),
     )
     flash(result.message, "success" if result.success else "error")
     return redirect(

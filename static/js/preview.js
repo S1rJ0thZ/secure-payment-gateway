@@ -404,9 +404,6 @@ const VG = {
         previewOtp: () => this.switchLocalState('checkout-state', 'otp-preview-state'),
         previewSuccess: () => this.switchLocalState('otp-preview-state', 'success-preview-state'),
         previewCheckout: () => this.switchLocalState('success-preview-state', 'checkout-state'),
-        generateCredentials: () => this.showCredentialState('generated'),
-        maskCredentials: () => this.showCredentialState('masked'),
-        regenerateCredentials: () => this.confirmRegenerate(),
         generateReport: () => this.showReport(),
         toggleStatus: () => this.toggleStatus(action),
         copy: () => this.copyText(action.dataset.copy || ''),
@@ -503,14 +500,6 @@ const VG = {
       if (window.ScrollTrigger) ScrollTrigger.refresh();
     };
     if (window.gsap && !this.prefersReduced) gsap.to(from, { y: -14, opacity: 0, duration: .2, onComplete: () => { from.style.opacity=''; from.style.transform=''; swap(); } }); else swap();
-  },
-
-  showCredentialState(state) {
-    this.toast('API credential management will be handled by the Flask backend.', 'primary');
-  },
-
-  confirmRegenerate() {
-    this.toast('API secret regeneration requires the Flask backend.', 'primary');
   },
 
   showReport() {
