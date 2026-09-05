@@ -166,7 +166,9 @@ img, svg { display: block; }
 .auth-register-links > span:last-child { display: grid; justify-items: end; gap: 7px; }
 .password-input-wrap { position: relative; }
 .password-input-wrap .input { padding-right: 48px; }
-.password-toggle { position: absolute; top: 50%; right: 5px; width: 36px; height: 36px; padding: 0; transform: translateY(-50%); display: grid; place-items: center; border: 0; background: transparent; color: var(--text-tertiary); }
+.password-toggle { position: absolute; top: 50%; right: 5px; width: 36px; height: 36px; padding: 0; transform: translateY(-50%); display: grid; place-items: center; border: 0; border-radius: 7px; background: transparent; color: var(--text-tertiary); cursor: pointer; }
+.password-toggle:hover { color: var(--primary); background: #f0f3ff; }
+.password-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .password-toggle svg { width: 17px; }
 .demo-logins { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
 .demo-logins h3 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-tertiary); }
@@ -191,7 +193,16 @@ textarea.input { min-height: 94px; resize: vertical; }
 .checkbox-row { display: flex; align-items: center; gap: 9px; font-size: 12px; color: var(--text-secondary); }
 .checkbox-row input { accent-color: var(--primary); }
 .password-meter { height: 5px; border-radius: 999px; background: #e8ecf3; overflow: hidden; }
-.password-meter span { display: block; height: 100%; width: 64%; background: linear-gradient(90deg, var(--warning), var(--success)); border-radius: inherit; }
+.password-meter span { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--danger); transition: width .22s ease, background-color .22s ease; }
+.password-meter[data-strength="too-short"] span, .password-meter[data-strength="weak"] span { width: 20%; background: var(--danger); }
+.password-meter[data-strength="fair"] span { width: 40%; background: var(--warning); }
+.password-meter[data-strength="good"] span { width: 60%; background: #c6a316; }
+.password-meter[data-strength="strong"] span { width: 80%; background: #4fa66f; }
+.password-meter[data-strength="very-strong"] span { width: 100%; background: var(--success); }
+.password-strength-text { min-height: 1.5em; }
+.password-strength-text[data-strength="too-short"], .password-strength-text[data-strength="weak"] { color: var(--danger); }
+.password-strength-text[data-strength="fair"], .password-strength-text[data-strength="good"] { color: #9a6a06; }
+.password-strength-text[data-strength="strong"], .password-strength-text[data-strength="very-strong"] { color: var(--success); }
 
 /* ---------- App shell ---------- */
 .app-body { min-height: 100vh; background: var(--background); }

@@ -13,6 +13,7 @@ const VG = {
 
   init() {
     this.initIcons();
+    this.initPasswordToggles();
     this.initNavigation();
     this.applyInitialPortalState();
     this.initMobileMenu();
@@ -24,6 +25,7 @@ const VG = {
     this.initPreviewActions();
     this.openInitialModal();
     this.initOtpInputs();
+    this.initPasswordStrength();
     this.initFlatpickr();
     this.initPrism();
     this.updatePageTitleFromActiveScreen();
@@ -31,6 +33,76 @@ const VG = {
 
   initIcons() {
     if (window.lucide) lucide.createIcons();
+  },
+
+  initPasswordToggles() {
+    document.querySelectorAll('.password-toggle').forEach((button) => {
+      const inputId = button.getAttribute('aria-controls');
+      const input = inputId ? document.getElementById(inputId) : null;
+      if (!input) return;
+
+      button.addEventListener('click', () => {
+        const passwordIsHidden = input.type === 'password';
+        input.type = passwordIsHidden ? 'text' : 'password';
+        button.setAttribute('aria-label', passwordIsHidden ? 'Hide password' : 'Show password');
+        button.setAttribute('aria-pressed', String(passwordIsHidden));
+        button.innerHTML = `<i data-lucide="${passwordIsHidden ? 'eye-off' : 'eye'}"></i>`;
+        if (window.lucide) lucide.createIcons();
+      });
+    });
+  },
+
+  initPasswordStrength() {
+    document.querySelectorAll('[data-password-strength]').forEach((meter) => {
+      const field = meter.closest('.form-field');
+      const input = field?.querySelector('input[type="password"]');
+      const label = field?.querySelector('[data-password-strength-label]');
+      if (!input || !label) return;
+
+      const updateStrength = () => {
+        const value = input.value;
+        let score = 0;
+        let strength = '';
+        let message = 'Enter at least 8 characters.';
+
+        if (value) {
+          if (value.length < 8) {
+            score = 1;
+            strength = 'too-short';
+            message = `Too short — add ${8 - value.length} more character${value.length === 7 ? '' : 's'}.`;
+          } else {
+            score = 1;
+            if (value.length >= 12) score += 1;
+            if (/[a-z]/.test(value) && /[A-Z]/.test(value)) score += 1;
+            if (/\d/.test(value)) score += 1;
+            if (/[^A-Za-z0-9]/.test(value)) score += 1;
+
+            const levels = {
+              1: ['weak', 'Weak — add uppercase letters, numbers and symbols.'],
+              2: ['fair', 'Fair — add more character variety.'],
+              3: ['good', 'Good — one more improvement will make it stronger.'],
+              4: ['strong', 'Strong password.'],
+              5: ['very-strong', 'Very strong password.']
+            };
+            [strength, message] = levels[score];
+          }
+        }
+
+        if (strength) {
+          meter.dataset.strength = strength;
+          label.dataset.strength = strength;
+        } else {
+          delete meter.dataset.strength;
+          delete label.dataset.strength;
+        }
+        meter.setAttribute('aria-valuenow', String(score));
+        meter.setAttribute('aria-valuetext', message);
+        label.textContent = message;
+      };
+
+      input.addEventListener('input', updateStrength);
+      updateStrength();
+    });
   },
 
   initNavigation() {
