@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.security import generate_password_hash
 
+from control.acra_control import verify_acra_business
 from control.audit_log_control import record_audit_log
 from control.otp_control import validate_otp
 from database import db
@@ -155,7 +156,7 @@ def register_customer(
 def register_merchant(
     *,
     business_name: str,
-    registration_num: str,
+    uen: str,
     business_type: str,
     email: str,
     poc: str,
@@ -166,7 +167,7 @@ def register_merchant(
 ) -> RegistrationResult:
     """Create the users + merchants rows in one database transaction."""
     business_name = _clean(business_name)
-    registration_num = _clean(registration_num)
+    uen = _clean(uen).upper()
     business_type = _clean(business_type)
     email = _clean(email).lower()
     poc = _clean(poc)
@@ -184,16 +185,20 @@ def register_merchant(
         return RegistrationResult(False, "Business name is required.")
     if len(business_name) > 200:
         return RegistrationResult(False, "Business name must be 200 characters or fewer.")
-    if not registration_num:
-        return RegistrationResult(False, "Business registration number is required.")
-    if len(registration_num) > 100:
-        return RegistrationResult(False, "Business registration number must be 100 characters or fewer.")
+    if not uen:
+        return RegistrationResult(False, "UEN is required.")
+    if len(uen) > 100:
+        return RegistrationResult(False, "UEN must be 100 characters or fewer.")
     if not business_type:
         return RegistrationResult(False, "Business type is required.")
     if len(business_type) > 100:
         return RegistrationResult(False, "Business type must be 100 characters or fewer.")
     if len(poc) > 200:
         return RegistrationResult(False, "Contact person must be 200 characters or fewer.")
+
+    acra_result = verify_acra_business(uen=uen, business_name=business_name)
+    if not acra_result.verified:
+        return RegistrationResult(False, acra_result.message)
 
     try:
         if _email_is_taken(email):
@@ -211,7 +216,7 @@ def register_merchant(
         db.session.add(
             Merchant(
                 user_id=user.user_id,
-                registration_num=registration_num,
+                uen=uen,
                 business_name=business_name,
                 business_type=business_type,
                 poc=poc or None,

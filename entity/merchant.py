@@ -13,7 +13,7 @@ class Merchant(db.Model):
         db.ForeignKey("users.user_id", ondelete="CASCADE", onupdate="CASCADE"),
         primary_key=True,
     )
-    registration_num = db.Column(db.String(100), nullable=False)
+    uen = db.Column(db.String(100), nullable=False)
     business_name = db.Column(db.String(200), nullable=False)
     business_type = db.Column(db.String(100), nullable=False)
     poc = db.Column(db.String(200))

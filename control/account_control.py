@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from control.acra_control import verify_acra_business
 from control.audit_log_control import record_audit_log
 from database import db
 from entity.admin import Admin
@@ -98,7 +99,7 @@ def update_merchant_profile(
     *,
     user_id: int,
     business_name: str,
-    registration_num: str,
+    uen: str,
     business_type: str,
     email: str,
     poc: str,
@@ -106,7 +107,7 @@ def update_merchant_profile(
     ip_address: str | None = None,
 ) -> AccountResult:
     business_name = _clean(business_name)
-    registration_num = _clean(registration_num)
+    uen = _clean(uen).upper()
     business_type = _clean(business_type)
     email = _clean(email).lower()
     poc = _clean(poc)
@@ -116,10 +117,10 @@ def update_merchant_profile(
         return AccountResult(False, "Business name is required.")
     if len(business_name) > 200:
         return AccountResult(False, "Business name must be 200 characters or fewer.")
-    if not registration_num:
-        return AccountResult(False, "Business registration number is required.")
-    if len(registration_num) > 100:
-        return AccountResult(False, "Business registration number must be 100 characters or fewer.")
+    if not uen:
+        return AccountResult(False, "UEN is required.")
+    if len(uen) > 100:
+        return AccountResult(False, "UEN must be 100 characters or fewer.")
     if not business_type:
         return AccountResult(False, "Business type is required.")
     if len(business_type) > 100:
@@ -128,6 +129,10 @@ def update_merchant_profile(
         return AccountResult(False, "Contact person must be 200 characters or fewer.")
     if error := _validate_contact(email, phone_num):
         return AccountResult(False, error)
+
+    acra_result = verify_acra_business(uen=uen, business_name=business_name)
+    if not acra_result.verified:
+        return AccountResult(False, acra_result.message)
 
     try:
         user = db.session.get(User, user_id)
@@ -140,7 +145,7 @@ def update_merchant_profile(
         user.email = email
         user.phone_num = phone_num or None
         merchant.business_name = business_name
-        merchant.registration_num = registration_num
+        merchant.uen = uen
         merchant.business_type = business_type
         merchant.poc = poc or None
         db.session.commit()

@@ -34,7 +34,7 @@ def register():
 
     result = register_merchant(
         business_name=request.form.get("business_name", ""),
-        registration_num=request.form.get("registration_num", ""),
+        uen=request.form.get("uen", ""),
         business_type=request.form.get("business_type", ""),
         email=request.form.get("email", ""),
         poc=request.form.get("poc", ""),
@@ -144,7 +144,7 @@ def update_profile():
     result = update_merchant_profile(
         user_id=session["user_id"],
         business_name=request.form.get("business_name", ""),
-        registration_num=request.form.get("registration_num", ""),
+        uen=request.form.get("uen", ""),
         business_type=request.form.get("business_type", ""),
         email=request.form.get("email", ""),
         poc=request.form.get("poc", ""),
