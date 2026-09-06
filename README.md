@@ -1,6 +1,6 @@
 # VeloraGate Flask Frontend
 
-VeloraGate is a Flask application with separate customer, merchant and administrator portals. Account registration, email OTP activation, login, profile updates, password changes and merchant API credential management use the Flask/SQLAlchemy backend. Payment, reporting and fraud-management screens that do not yet have backend services remain clearly marked preview interactions.
+VeloraGate is a Flask application with separate customer, merchant and administrator portals. Account registration, email OTP activation, login, profile updates, password changes and merchant API credential management use the Flask/SQLAlchemy backend. Merchant registration also checks the submitted UEN, registered status and business name against ACRA's monthly open dataset on Data.gov.sg. Payment, reporting and fraud-management screens that do not yet have backend services remain clearly marked preview interactions.
 
 ## Run
 
@@ -46,6 +46,16 @@ The application will no longer apply MySQL-specific TLS connection arguments to 
 - `schema_merchant_api_keys.sql` — one-time MySQL schema for issued merchant API credentials
 - `schema_audit_logs.sql` — one-time MySQL schema for append-only activity history
 
+Merchant registration needs outbound HTTPS access to `data.gov.sg`. If the open-data
+service is unavailable, registration stops safely and asks the merchant to try again.
+`ACRA_DATASET_ID` can be overridden in `.env` if Data.gov.sg replaces the dataset.
+
 ## Security notes
 
 All state-changing Flask forms use CSRF tokens. Passwords and merchant API secrets are hashed with Werkzeug before storage. An API secret is shown only in the response that creates or rotates it; a lost secret must be rotated. Security and account activity is written to the append-only audit history without storing passwords, OTP codes or API secrets. Do not commit `.env`, database passwords, API secrets, CA private material or production secret keys. The included `.gitignore` already excludes `.env`.
+
+Audit records form an HMAC-SHA-256 chain using a purpose-derived key based on
+`SECRET_KEY`. Keep `SECRET_KEY` stable and backed up securely: replacing it also
+prevents existing audit hashes from being verified. Run
+`python scripts/backfill_audit_hashes.py --apply` once after adding the
+`previous_hash` and `entry_hash` columns to hash legacy records.

@@ -38,3 +38,5 @@ class AuditLog(db.Model):
     # "metadata" is reserved by SQLAlchemy's declarative API, so the Python
     # attribute uses a different name while mapping to the diagram's column.
     metadata_json = db.Column("metadata", db.JSON, nullable=True)
+    previous_hash = db.Column(db.String(64), nullable=False)
+    entry_hash = db.Column(db.String(64), nullable=False)

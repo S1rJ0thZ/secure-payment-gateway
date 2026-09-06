@@ -84,7 +84,7 @@ def prompt_profile(role: str) -> dict[str, str | None]:
 
     if role == "merchant":
         return {
-            "registration_num": prompt_required("Business registration number", 100),
+            "uen": prompt_required("UEN", 100).upper(),
             "business_name": prompt_required("Business name", 200),
             "business_type": prompt_required("Business type", 100),
             "poc": prompt_optional("Contact person", 200),
