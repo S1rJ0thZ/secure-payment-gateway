@@ -1,0 +1,249 @@
+<!doctype html>
+<html class="no-js" lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Secure checkout — VeloraGate">
+<meta name="robots" content="noindex, nofollow">
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<title>Checkout — VeloraGate</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/checkout.css') }}">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
+</head>
+<body
+  class="checkout-body"
+  data-payment-reference="{{ payment_reference }}"
+  data-client-secret="{{ client_secret }}"
+>
+
+<header class="checkout-topbar">
+  <img src="{{ url_for('static', filename='assets/veloragate-logo.svg') }}" alt="VeloraGate">
+  <span class="secure-pill"><i data-lucide="lock"></i> Secure Checkout</span>
+</header>
+
+<main class="checkout-shell">
+
+  <!-- Loading skeleton, shown while Step A (GET payment intent) is in flight -->
+  <div id="checkout-loading" class="checkout-loading">
+    <div class="payment-layout">
+      <section class="panel checkout-panel">
+        <div class="skeleton-block" style="height:46px;width:65%;margin-bottom:22px"></div>
+        <div class="skeleton-block" style="height:72px;margin-bottom:22px"></div>
+        <div class="skeleton-block" style="height:180px"></div>
+      </section>
+      <aside class="panel order-summary">
+        <div class="skeleton-block" style="height:18px;width:45%;margin-bottom:18px"></div>
+        <div class="skeleton-block" style="height:110px"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Fatal error state: bad / expired / incomplete payment link -->
+  <section id="checkout-fatal" class="panel checkout-fatal hidden">
+    <div class="security-mark"><i data-lucide="shield-alert"></i></div>
+    <h2>This payment link isn't available</h2>
+    <p id="checkout-fatal-message">It may have expired, already been used, or the link is incomplete. Contact the merchant for a new payment link.</p>
+  </section>
+
+  <!-- Main checkout, populated once the payment intent has loaded -->
+  <div id="checkout-main" class="payment-layout hidden">
+    <section class="panel checkout-panel">
+
+      <div class="merchant-header">
+        <div class="merchant-id">
+          <div class="merchant-logo" id="merchant-initials">—</div>
+          <div>
+            <h2 id="merchant-name">—</h2>
+            <p>Verified merchant · Order <span id="order-reference">—</span></p>
+          </div>
+        </div>
+        <div class="amount-display">
+          <strong id="amount-display-value">—</strong>
+          <span>Reference <span id="payment-reference-display">—</span></span>
+        </div>
+      </div>
+
+      <div class="order-details">
+        <div class="detail-tile"><span>Description</span><strong id="order-description">—</strong></div>
+        <div class="detail-tile"><span>Order Reference</span><strong id="order-reference-tile">—</strong></div>
+        <div class="detail-tile"><span>Gateway Reference</span><strong id="gateway-reference-tile">—</strong></div>
+      </div>
+
+      <div id="checkout-alert" class="auth-flash auth-flash-error hidden" role="alert"></div>
+
+      <form id="checkout-form" novalidate>
+
+        <div class="payment-methods" id="payment-method-list">
+          <button type="button" class="payment-method selected" data-payment-method="credit_card">
+            <span class="method-logo"><i data-lucide="credit-card"></i></span>
+            <span><strong>Card</strong><span>Visa, Mastercard, Amex</span></span>
+            <span class="method-check"><i data-lucide="check"></i></span>
+          </button>
+          <button type="button" class="payment-method" data-payment-method="bank_transfer">
+            <span class="method-logo"><i data-lucide="landmark"></i></span>
+            <span><strong>Bank Transfer</strong><span>Pay via your bank</span></span>
+            <span class="method-check"><i data-lucide="check"></i></span>
+          </button>
+          <button type="button" class="payment-method" data-payment-method="ewallet">
+            <span class="method-logo"><i data-lucide="wallet"></i></span>
+            <span><strong>Digital Wallet</strong><span>Apple Pay · Link</span></span>
+            <span class="method-check"><i data-lucide="check"></i></span>
+          </button>
+        </div>
+
+        <!-- CARD -->
+        <div class="method-panel" data-method-panel="credit_card">
+          <div class="stack">
+            <div class="form-field full">
+              <label for="card-number">Card number</label>
+              <div class="input-wrap">
+                <input class="input" id="card-number" name="card_number" inputmode="numeric" autocomplete="cc-number" placeholder="1234 1234 1234 1234" maxlength="23">
+                <span class="input-icon card-brand-icon" id="card-brand-label"></span>
+              </div>
+              <div class="field-error" id="card-number-error"></div>
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label for="card-expiry">Expiry date</label>
+                <input class="input" id="card-expiry" name="expiry" inputmode="numeric" autocomplete="cc-exp" placeholder="MM / YY" maxlength="7">
+                <div class="field-error" id="card-expiry-error"></div>
+              </div>
+              <div class="form-field">
+                <label for="card-cvc">Security code</label>
+                <input class="input" id="card-cvc" name="security_code" inputmode="numeric" autocomplete="cc-csc" placeholder="CVC" maxlength="4">
+                <div class="field-error" id="card-cvc-error"></div>
+              </div>
+              <div class="form-field full">
+                <label for="card-name">Name on card</label>
+                <input class="input" id="card-name" name="cardholder_name" autocomplete="cc-name" placeholder="As printed on the card">
+                <div class="field-error" id="card-name-error"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- BANK TRANSFER -->
+        <div class="method-panel hidden" data-method-panel="bank_transfer">
+          <div class="bank-list" id="bank-list">
+            <button type="button" class="payment-method selected" data-bank-provider="simulated_bank_a">
+              <span class="method-logo">A</span>
+              <span><strong>Simulated Bank A</strong><span>Secure account authorization</span></span>
+              <span class="method-check"><i data-lucide="check"></i></span>
+            </button>
+            <button type="button" class="payment-method" data-bank-provider="simulated_bank_b">
+              <span class="method-logo">B</span>
+              <span><strong>Simulated Bank B</strong><span>Standard payment authorization</span></span>
+              <span class="method-check"><i data-lucide="check"></i></span>
+            </button>
+            <button type="button" class="payment-method" data-bank-provider="simulated_bank_c">
+              <span class="method-logo">C</span>
+              <span><strong>Simulated Bank C</strong><span>Alternative simulated bank route</span></span>
+              <span class="method-check"><i data-lucide="check"></i></span>
+            </button>
+            <button type="button" class="payment-method" data-bank-provider="demo_payment_provider">
+              <span class="method-logo">DP</span>
+              <span><strong>Demo Payment Provider</strong><span>Non-bank simulated payment option</span></span>
+              <span class="method-check"><i data-lucide="check"></i></span>
+            </button>
+          </div>
+          <div class="qr-panel">
+            <div class="qr-placeholder"><i data-lucide="qr-code"></i></div>
+            <p><strong>Or scan to pay</strong>Open your banking app and scan this code to authorize the payment without leaving this page.</p>
+          </div>
+        </div>
+
+        <!-- DIGITAL WALLET -->
+        <div class="method-panel hidden" data-method-panel="ewallet">
+          <div class="wallet-panel">
+            <div class="segmented" id="wallet-segmented">
+              <button type="button" class="selected" data-wallet-provider="apple_pay">Apple Pay</button>
+              <button type="button" data-wallet-provider="link">Link</button>
+            </div>
+            <div id="wallet-applepay">
+              <button type="button" class="applepay-btn" id="applepay-button"><i data-lucide="wallet"></i> Pay</button>
+              <div class="wallet-note"><i data-lucide="info"></i><span>Simulated for this sandbox gateway — a live integration needs a registered Apple Pay merchant identity and domain verification.</span></div>
+            </div>
+            <div id="wallet-link" class="hidden">
+              <button type="button" class="btn btn-primary" style="width:100%" id="link-button"><i data-lucide="zap"></i> Pay with Link</button>
+              <div class="wallet-note"><i data-lucide="info"></i><span>Simulated saved-payment checkout for this sandbox gateway.</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="checkout-submit-row" id="checkout-submit-row">
+          <div class="flex small muted" style="align-items:center;gap:8px"><i data-lucide="shield-check" style="width:14px"></i> Encrypted submission</div>
+          <button type="submit" class="btn btn-primary" id="submit-button">Pay <span id="submit-amount"></span></button>
+        </div>
+      </form>
+    </section>
+
+    <aside class="panel order-summary">
+      <h2 style="margin:0;font-size:16px">Order Summary</h2>
+      <div class="summary-list">
+        <div class="summary-row"><span>Merchant</span><strong id="summary-merchant">—</strong></div>
+        <div class="summary-row"><span>Subtotal</span><strong id="summary-subtotal">—</strong></div>
+        <div class="summary-row"><span>Processing fee</span><strong>SGD 0.00</strong></div>
+        <div class="summary-row total"><span>Total</span><strong id="summary-total">—</strong></div>
+      </div>
+      <div class="secure-note"><i data-lucide="shield-check"></i><span>Protected by encrypted communication, fraud assessment and integrity checks.</span></div>
+    </aside>
+  </div>
+
+  <!-- SUCCESS -->
+  <section id="checkout-success" class="panel success-card hidden">
+    <div class="success-inner">
+      <div class="success-icon"><i data-lucide="check" style="width:44px;height:44px"></i></div>
+      <h2>Payment successful</h2>
+      <p class="muted">Your payment to <span id="success-merchant">—</span> was authorized.</p>
+      <div class="success-amount" id="success-amount">—</div>
+      <div class="success-details">
+        <div class="detail-list">
+          <div class="detail-row"><span>Payment Reference</span><strong id="success-reference">—</strong></div>
+          <div class="detail-row"><span>Order Reference</span><strong id="success-order">—</strong></div>
+          <div class="detail-row"><span>Payment Method</span><strong id="success-method">—</strong></div>
+        </div>
+      </div>
+      <p class="small muted" id="redirect-note">Redirecting you back to the merchant…</p>
+      <button class="btn btn-primary" id="return-button" type="button">Return to merchant</button>
+    </div>
+  </section>
+
+</main>
+
+<div class="overlay"></div>
+
+<!-- OTP / 3DS CHALLENGE MODAL -->
+<section aria-labelledby="otp-title" aria-modal="true" class="modal" id="otp-modal" role="dialog">
+  <div class="modal-header">
+    <h2 id="otp-title">Verify it's you</h2>
+    <button aria-label="Close" class="icon-btn" type="button" id="otp-cancel"><i data-lucide="x"></i></button>
+  </div>
+  <div class="modal-body">
+    <span class="status-badge status-flagged" style="width:max-content;margin-bottom:16px">Additional verification</span>
+    <p style="margin-top:0">Enter the 6-digit code sent to complete this payment.</p>
+    <div aria-label="One-time password" class="otp-boxes" id="otp-boxes">
+      <input aria-label="OTP digit 1" class="otp-box" inputmode="numeric" maxlength="1">
+      <input aria-label="OTP digit 2" class="otp-box" inputmode="numeric" maxlength="1">
+      <input aria-label="OTP digit 3" class="otp-box" inputmode="numeric" maxlength="1">
+      <input aria-label="OTP digit 4" class="otp-box" inputmode="numeric" maxlength="1">
+      <input aria-label="OTP digit 5" class="otp-box" inputmode="numeric" maxlength="1">
+      <input aria-label="OTP digit 6" class="otp-box" inputmode="numeric" maxlength="1">
+    </div>
+    <div class="otp-attempts" id="otp-attempts-message"></div>
+    <div class="otp-resend-row">
+      <button class="btn btn-ghost btn-sm" type="button" id="otp-resend">Resend code</button>
+      <span class="small muted" id="otp-countdown"></span>
+    </div>
+  </div>
+  <div class="modal-footer">
+    <button class="btn btn-secondary" type="button" id="otp-cancel-2">Cancel</button>
+    <button class="btn btn-primary" type="button" id="otp-verify-button">Verify</button>
+  </div>
+</section>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
+<script src="{{ url_for('static', filename='js/checkout.js') }}"></script>
+</body>
+</html>

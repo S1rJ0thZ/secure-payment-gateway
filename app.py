@@ -9,6 +9,7 @@ from boundary.customer_boundary import customer_blueprint
 from boundary.home_boundary import home_blueprint
 from boundary.login_boundary import login_blueprint
 from boundary.merchant_boundary import merchant_blueprint
+from boundary.payment_boundary import payment_blueprint
 from boundary.security import csrf_token, validate_csrf
 from database import init_database
 
@@ -41,6 +42,7 @@ def create_app() -> Flask:
     app.register_blueprint(customer_blueprint)
     app.register_blueprint(merchant_blueprint)
     app.register_blueprint(admin_blueprint)
+    app.register_blueprint(payment_blueprint)
 
     return app
 

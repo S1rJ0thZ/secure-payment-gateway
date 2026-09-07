@@ -1,0 +1,85 @@
+/* checkout.css
+ * Additive styles for the hosted checkout page only. Everything reusable
+ * (panels, .payment-layout, .checkout-panel, .payment-method,
+ * .order-summary, .otp-boxes, .success-card, etc.) already lives in
+ * styles.css - this file only adds what that page didn't need before.
+ */
+
+.checkout-body { min-height: 100vh; background: var(--background); }
+
+.checkout-topbar {
+  min-height: 64px; padding: 0 24px; display: flex; align-items: center; justify-content: center;
+  gap: 10px; border-bottom: 1px solid var(--border); background: rgba(255,255,255,.86); backdrop-filter: blur(16px);
+}
+.checkout-topbar img { width: 132px; }
+.checkout-topbar .secure-pill {
+  display: inline-flex; align-items: center; gap: 6px; margin-left: 14px; padding: 5px 10px;
+  border-radius: 999px; background: #edf1ff; color: var(--primary); font-size: 10px; font-weight: 800;
+}
+.checkout-topbar .secure-pill svg { width: 12px; height: 12px; }
+
+.checkout-shell { max-width: 1080px; margin: 0 auto; padding: 32px 20px 60px; }
+
+/* ---------- Loading / error states ---------- */
+.checkout-loading .payment-layout { pointer-events: none; }
+.skeleton-block { border-radius: 8px; background: linear-gradient(100deg, #eef1f6 30%, #f7f9fc 45%, #eef1f6 60%); background-size: 200% 100%; animation: skeleton-shimmer 1.4s ease-in-out infinite; }
+@keyframes skeleton-shimmer { from { background-position: 140% 0; } to { background-position: -40% 0; } }
+
+.checkout-fatal { max-width: 460px; margin: 80px auto; padding: 34px; text-align: center; }
+.checkout-fatal .security-mark { margin: 0 auto 18px; background: #fdecee; border-color: rgba(220,67,83,.24); }
+.checkout-fatal .security-mark svg { color: var(--danger); }
+.checkout-fatal h2 { margin: 0 0 8px; font-size: 20px; }
+.checkout-fatal p { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
+
+/* ---------- Payment-method sub-panels ---------- */
+.method-panel { margin-top: 18px; padding-top: 18px; border-top: 1px dashed var(--border); }
+.method-panel .form-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.method-panel .form-grid .half { grid-template-columns: 1fr 1fr; display: grid; gap: 16px; }
+
+.field-error { min-height: 15px; margin-top: -2px; color: var(--danger); font-size: 10.5px; font-weight: 600; }
+.input.invalid { border-color: var(--danger); }
+.input.invalid:focus { box-shadow: 0 0 0 4px rgba(220,67,83,.10); }
+.card-brand-icon { display: flex; align-items: center; gap: 4px; color: var(--text-tertiary); font-size: 10px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
+.card-brand-icon svg { width: 22px; height: 15px; }
+
+/* ---------- Bank transfer ---------- */
+.bank-list { display: grid; gap: 8px; }
+.bank-list .payment-method { min-height: 58px; padding: 10px 12px; }
+.bank-list .method-logo { width: 34px; height: 34px; font-size: 11px; }
+.qr-panel { display: flex; gap: 16px; align-items: center; padding: 16px; margin-top: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-subtle); }
+.qr-placeholder { flex: 0 0 auto; width: 92px; height: 92px; border-radius: 10px; border: 1px dashed var(--border-strong); display: grid; place-items: center; color: var(--text-tertiary); background: #fff; }
+.qr-placeholder svg { width: 40px; height: 40px; }
+.qr-panel p { margin: 0; font-size: 11px; color: var(--text-secondary); line-height: 1.6; }
+.qr-panel strong { display: block; margin-bottom: 4px; color: var(--text); font-size: 12px; }
+
+/* ---------- Digital wallet ---------- */
+.wallet-panel { display: grid; gap: 12px; }
+.segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-subtle); }
+.segmented button { min-height: 38px; border: 0; border-radius: 7px; background: transparent; color: var(--text-secondary); font-size: 12px; font-weight: 700; transition: .16s ease; }
+.segmented button.selected { background: #fff; color: var(--text); box-shadow: var(--shadow-sm); }
+.wallet-note { display: flex; align-items: flex-start; gap: 9px; padding: 12px 13px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-subtle); color: var(--text-secondary); font-size: 11px; line-height: 1.6; }
+.wallet-note svg { flex: 0 0 auto; width: 15px; height: 15px; margin-top: 1px; color: var(--text-tertiary); }
+.applepay-btn { width: 100%; min-height: 46px; border-radius: 9px; background: #000; color: #fff; display: flex; align-items: center; justify-content: center; gap: 7px; font-weight: 700; font-size: 13px; }
+.applepay-btn:hover { background: #1a1a1a; }
+.applepay-btn:disabled { background: #b9c0cc; cursor: not-allowed; }
+
+/* ---------- Buttons: loading state ---------- */
+.btn[data-loading="true"] { color: transparent !important; pointer-events: none; position: relative; }
+.btn[data-loading="true"]::after {
+  content: ''; position: absolute; width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; animation: btn-spin .7s linear infinite;
+}
+.btn-secondary[data-loading="true"]::after, .btn-ghost[data-loading="true"]::after { border-color: rgba(23,32,51,.25); border-top-color: var(--text); }
+@keyframes btn-spin { to { transform: rotate(360deg); } }
+
+/* ---------- OTP modal specifics ---------- */
+#otp-modal.modal { width: min(440px, calc(100vw - 32px)); }
+#otp-modal .otp-boxes { grid-template-columns: repeat(6, 1fr); }
+.otp-attempts { min-height: 16px; margin-top: 2px; font-size: 11px; color: var(--danger); font-weight: 600; }
+.otp-resend-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
+
+@media (max-width: 480px) {
+  .method-panel .form-grid { grid-template-columns: 1fr; }
+  .method-panel .form-grid .half { grid-template-columns: 1fr 1fr; }
+  .qr-panel { flex-direction: column; text-align: center; }
+}

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VeloraGate Secure Card Field</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --text: #0f172a;
+      --border: #cbd5e1;
+      --focus: #2563eb;
+      --error: #dc2626;
+      --radius: 6px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: transparent; padding: 2px; }
+    .card-frame-container { display: flex; flex-direction: column; gap: 12px; }
+    .form-group { display: flex; flex-direction: column; gap: 4px; }
+    .form-row { display: flex; gap: 12px; }
+    .form-row .form-group { flex: 1; }
+    label { font-size: 12px; font-weight: 600; color: #475569; }
+    input {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+    input:focus { border-color: var(--focus); box-shadow: 0 0 0 2px rgba(37,99,235,0.15); }
+    input.invalid { border-color: var(--error); }
+    .error-msg { font-size: 11px; color: var(--error); min-height: 14px; }
+  </style>
+</head>
+<body>
+
+  <form id="iframe-card-form" novalidate>
+    <div class="card-frame-container">
+      <div class="form-group">
+        <label for="card-number">Card Number</label>
+        <input type="text" id="card-number" inputmode="numeric" placeholder="4532 •••• •••• 8888" maxlength="19" required>
+        <span class="error-msg" id="err-number"></span>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label for="card-expiry">Expiry (MM/YY)</label>
+          <input type="text" id="card-expiry" inputmode="numeric" placeholder="MM/YY" maxlength="5" required>
+          <span class="error-msg" id="err-expiry"></span>
+        </div>
+        <div class="form-group">
+          <label for="card-cvc">CVC</label>
+          <input type="password" id="card-cvc" inputmode="numeric" placeholder="123" maxlength="4" required>
+          <span class="error-msg" id="err-cvc"></span>
+        </div>
+      </div>
+    </div>
+  </form>
+
+  <script>
+    const PUBLISHABLE_KEY = new URLSearchParams(window.location.search).get('pk');
+
+    // Format Card Number (Spacing every 4 digits)
+    document.getElementById('card-number').addEventListener('input', (e) => {
+      let val = e.target.value.replace(/\D/g, '');
+      e.target.value = val.replace(/(.{4})/g, '$1 ').trim();
+    });
+
+    // Format Expiry (MM/YY)
+    document.getElementById('card-expiry').addEventListener('input', (e) => {
+      let val = e.target.value.replace(/\D/g, '');
+      if (val.length >= 2) e.target.value = val.substring(0, 2) + '/' + val.substring(2, 4);
+    });
+
+    // Listen for submission signal from the parent Merchant Page
+    window.addEventListener('message', async (event) => {
+      if (event.data.type === 'VELORA_TOKENIZE_REQUEST') {
+        await tokenizeAndReturn();
+      }
+    });
+
+    async function tokenizeAndReturn() {
+      const rawNumber = document.getElementById('card-number').value.replace(/\s+/g, '');
+      const expiry = document.getElementById('card-expiry').value.split('/');
+      const cvc = document.getElementById('card-cvc').value;
+
+      if (rawNumber.length < 13 || expiry.length < 2 || cvc.length < 3) {
+        window.parent.postMessage({ type: 'VELORA_TOKEN_ERROR', error: 'Invalid card details' }, '*');
+        return;
+      }
+
+      try {
+        const response = await fetch('/api/v1/tokens', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${PUBLISHABLE_KEY}`
+          },
+          body: JSON.stringify({
+            card: {
+              number: rawNumber,
+              exp_month: parseInt(expiry[0], 10),
+              exp_year: parseInt('20' + expiry[1], 10),
+              cvc: cvc
+            }
+          })
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+          // Send non-sensitive payment_method token back to parent Merchant frame
+          window.parent.postMessage({
+            type: 'VELORA_TOKEN_SUCCESS',
+            token: data.id,
+            card_brand: data.card.brand,
+            last4: data.card.last4
+          }, '*');
+        } else {
+          window.parent.postMessage({ type: 'VELORA_TOKEN_ERROR', error: data.message }, '*');
+        }
+      } catch (err) {
+        window.parent.postMessage({ type: 'VELORA_TOKEN_ERROR', error: 'Tokenization failed.' }, '*');
+      }
+    }
+  </script>
+</body>
+</html>
