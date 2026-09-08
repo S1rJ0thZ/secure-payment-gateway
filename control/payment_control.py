@@ -1,47 +1,318 @@
-# Payment Control
-#
-# File name: payment_control.py
+"""Payment validation, card vaulting, and simulated card authorisation.
 
+Fraud evaluation is deliberately not invoked here. It is a later pipeline stage,
+not a prerequisite for the mid-project payment demonstration.
+"""
 
-from abc import ABC, abstractmethod
+import hashlib
+import hmac
+import os
+import secrets
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
 
+from cryptography.fernet import Fernet, InvalidToken
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+
+from control.bank_client import BankResponse, request_authorisation
 from database import db
+from entity.customer_card_vault import CustomerCardVault
+from entity.payment_method import PaymentMethod
+from entity.transaction import Transaction
 
 
-# Abstract base class of all payment methods
-class Payment(ABC):
-    # Validates the payment request
-    @abstractmethod
-    def validate_payload(self, request_data):
-        pass
+@dataclass(frozen=True)
+class PaymentResult:
+    success: bool
+    status: str
+    message: str
+    transaction: Transaction | None = None
 
 
-    # Process the payment
-    @abstractmethod
-    def process_payment(self, payload):
-        pass
+def _digits(value: str | None) -> str:
+    return "".join(character for character in (value or "") if character.isdigit())
 
 
+def _luhn_is_valid(pan: str) -> bool:
+    if not 13 <= len(pan) <= 19:
+        return False
+    total = 0
+    for position, character in enumerate(reversed(pan)):
+        digit = int(character)
+        if position % 2:
+            digit *= 2
+            digit -= 9 if digit > 9 else 0
+        total += digit
+    return total % 10 == 0
 
 
-class CardPayment(Payment):
-    def validate_payload(self, data: dict) -> bool:
-        return
+def validate_card_payload(
+    *, card_number: str | None, exp_month: str | int | None, exp_year: str | int | None, cvc: str | None
+) -> tuple[bool, str, dict[str, int | str] | None]:
+    """Validate syntax only. CVC is never persisted or returned."""
+    pan = _digits(card_number)
+    cvc_digits = (cvc or "").strip()
+    try:
+        month = int(str(exp_month))
+        year = int(str(exp_year))
+        if year < 100:
+            year += 2000
+    except (TypeError, ValueError):
+        return False, "Enter a valid expiry date.", None
+
+    today = datetime.now(UTC)
+
+    # Check luhn
+    if not _luhn_is_valid(pan):
+        return False, "Enter a valid card number.", None
+
+    # Check the expiry
+    if not 1 <= month <= 12 or (year, month) < (today.year, today.month):
+        return False, "Enter a card that has not expired.", None
+
+    # Check the length of the cvc
+    if not cvc_digits.isdigit() or len(cvc_digits) not in {3, 4}:
+        return False, "Enter a valid security code.", None
+    return True, "", {"pan": pan, "month": month, "year": year}
 
 
-    def process_payment(self, payload) -> bool:
-        # 
-        return
+def card_brand(pan: str) -> str:
+    if pan.startswith("4"):
+        return "visa"
+    if len(pan) >= 2 and 51 <= int(pan[:2]) <= 55:
+        return "mastercard"
+    if pan.startswith(("34", "37")):
+        return "amex"
+    return "card"
 
 
-    # Handle credential storage in HSM / Secure vault
-    #   Returns: Token for merchant to use
-    def tokenise_credentials():
+def _vault_cipher() -> Fernet:
+    raw_key = os.getenv("CARD_VAULT_KEY", "").encode("ascii")
+    if not raw_key:
+        raise RuntimeError("CARD_VAULT_KEY is not configured.")
+    try:
+        return Fernet(raw_key)
+    except (ValueError, TypeError) as exc:
+        raise RuntimeError("CARD_VAULT_KEY must be a Fernet-compatible 32-byte key.") from exc
 
-        return 
+
+def _pan_fingerprint(pan: str) -> str:
+    secret = os.getenv("CARD_VAULT_FINGERPRINT_KEY", "").encode("utf-8")
+    if not secret:
+        raise RuntimeError("CARD_VAULT_FINGERPRINT_KEY is not configured.")
+    return hmac.new(secret, pan.encode("ascii"), hashlib.sha256).hexdigest()
 
 
+def vault_card(
+    *, customer_id: int, pan: str, exp_month: int, exp_year: int
+) -> CustomerCardVault:
+    """Create or refresh a customer-owned card token without retaining CVC."""
+    # Check if card already exists
+    fingerprint = _pan_fingerprint(pan)
+    existing = db.session.scalar(
+        select(CustomerCardVault).where(
+            CustomerCardVault.customer_id == customer_id,
+            CustomerCardVault.pan_fingerprint == fingerprint,
+        )
+    )
+
+    # Return existing card if it already exists
+    if existing:
+        existing.exp_month = exp_month
+        existing.exp_year = exp_year
+        existing.status = "active"
+        return existing
+
+    # Create new card record
+    record = CustomerCardVault(
+        token_id=f"card_{secrets.token_urlsafe(24)}",
+        customer_id=customer_id,
+        encrypted_pan=_vault_cipher().encrypt(pan.encode("ascii")).decode("ascii"),
+        pan_fingerprint=fingerprint,
+        card_network=card_brand(pan),
+        last_four_digits=pan[-4:],
+        exp_month=exp_month,
+        exp_year=exp_year,
+        status="active",
+    )
+    db.session.add(record)
+    
+    return record
 
 
-# Payment orchectrator
-def execute_payment():
+def decrypt_vaulted_pan(record: CustomerCardVault) -> str:
+    try:
+        return _vault_cipher().decrypt(record.encrypted_pan.encode("ascii")).decode("ascii")
+    except (InvalidToken, UnicodeDecodeError) as exc:
+        raise RuntimeError("The stored payment method cannot be decrypted.") from exc
+
+
+def _vault_card_is_expired(record: CustomerCardVault) -> bool:
+    now = datetime.now(UTC)
+    return (record.exp_year, record.exp_month) < (now.year, now.month)
+
+
+def list_active_vault_cards(customer_id: int) -> list[CustomerCardVault]:
+    """Return only usable saved cards for the authenticated customer."""
+    records = list(
+        db.session.scalars(
+            select(CustomerCardVault)
+            .where(
+                CustomerCardVault.customer_id == customer_id,
+                CustomerCardVault.status == "active",
+            )
+            .order_by(CustomerCardVault.created_at.desc())
+        )
+    )
+    return [record for record in records if not _vault_card_is_expired(record)]
+
+
+def get_active_vault_card(
+    *, customer_id: int, token_id: str | None
+) -> CustomerCardVault | None:
+    """Resolve an opaque card token while enforcing customer ownership."""
+    # Check token exists and is of length 64 bytes
+    if not token_id or len(token_id) > 64:
+        return None
+    
+    record = db.session.scalar(
+        select(CustomerCardVault).where(
+            CustomerCardVault.token_id == token_id,
+            CustomerCardVault.customer_id == customer_id,
+            CustomerCardVault.status == "active",
+        )
+    )
+    if record is None or _vault_card_is_expired(record):
+        return None
+    return record
+
+
+def disable_vault_card(*, customer_id: int, token_id: str) -> bool:
+    """Disable a saved card owned by this customer without deleting its record."""
+    record = get_active_vault_card(customer_id=customer_id, token_id=token_id)
+    if record is None:
+        return False
+    record.status = "disabled"
+    try:
+        db.session.commit()
+        return True
+    except SQLAlchemyError:
+        db.session.rollback()
+        return False
+
+
+def active_card_method() -> PaymentMethod | None:
+    return db.session.scalar(
+        select(PaymentMethod)
+        .where(
+            PaymentMethod.method_type == "credit_card",
+            PaymentMethod.is_active.is_(True),
+        )
+        .order_by(PaymentMethod.method_id.asc())
+    )
+
+
+def authorise_card_payment(
+    *, transaction: Transaction, customer_id: int, pan: str, payment_method: PaymentMethod
+) -> PaymentResult:
+    """Persist processing before contacting the bank, then record its decision."""
+    # Check if status is still pending
+    if transaction.status != "pending":
+        return PaymentResult(
+            False,
+            transaction.status,
+            "This payment is no longer awaiting confirmation.",
+            transaction,
+        )
+
+    transaction.customer_id = customer_id
+    transaction.payment_method_id = payment_method.method_id
+    transaction.status = "processing"
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        return PaymentResult(False, "unknown", "The payment could not be started. Please try again.")
+
+    response: BankResponse = request_authorisation(
+        account_number=pan,
+        transaction_ref=transaction.transaction_ref,
+        idempotency_key=transaction.idempotency_key,
+        amount=Decimal(transaction.amount),
+        currency=transaction.currency,
+    )
+
+    transaction = db.session.get(Transaction, transaction.transaction_ref)
+    if transaction is None:
+        return PaymentResult(False, "unknown", "The payment record could not be found.")
+
+    if not response.success:
+        transaction.status = "unknown"
+        transaction.failure_code = "bank_unavailable"
+        message = "We could not confirm the bank result. Do not submit payment again yet."
+    elif response.decision == "approved":
+        transaction.status = "approved"
+        transaction.failure_code = None
+        message = "Payment approved."
+    else:
+        transaction.status = "declined"
+        transaction.failure_code = (response.decline_reason or "declined")[:100]
+        message = "Payment declined."
+
+    transaction.bank_authorisation_ref = (
+        str(response.authorisation_id) if response.authorisation_id is not None else None
+    )
+
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        return PaymentResult(
+            False,
+            "unknown",
+            "The bank replied, but the gateway could not record the result.",
+        )
+
+    return PaymentResult(transaction.status == "approved", transaction.status, message, transaction)
+
+
+def authorise_vaulted_card_payment(
+    *,
+    transaction: Transaction,
+    customer_id: int,
+    token_id: str | None,
+    payment_method: PaymentMethod,
+) -> PaymentResult:
+    """Authorise an owned saved card without returning its PAN to the browser."""
+    # Retreive the card record
+    record = get_active_vault_card(customer_id=customer_id, token_id=token_id)
+
+    # Check if record exists
+    if record is None:
+        return PaymentResult(
+            False,
+            transaction.status,
+            "The selected payment method is no longer available.",
+            transaction,
+        )
+    
+    try:
+        # Decrypt the card's pan
+        pan = decrypt_vaulted_pan(record)
+
+    except RuntimeError:
+        return PaymentResult(
+            False,
+            "unknown",
+            "The selected payment method could not be used.",
+            transaction,
+        )
+    
+    return authorise_card_payment(
+        transaction=transaction,
+        customer_id=customer_id,
+        pan=pan,
+        payment_method=payment_method,
+    )

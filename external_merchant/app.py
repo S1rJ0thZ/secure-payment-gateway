@@ -2,9 +2,9 @@ import hmac
 import os
 import secrets
 import uuid
-from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import urlparse
 
 import requests
 from dotenv import load_dotenv
@@ -17,7 +17,7 @@ app = Flask(__name__)
 app.config["SECRET_KEY"] = os.getenv("MERCHANT_SECRET_KEY") or secrets.token_hex(32)
 
 PAYMENT_GATEWAY_URL = os.getenv(
-    "PAYMENT_GATEWAY_URL", "http://127.0.0.1:5000/api/payments"
+    "PAYMENT_GATEWAY_URL", "http://127.0.0.1:5000/api/v1/payment-intents"
 )
 VELORAGATE_CLIENT_ID = os.getenv("VELORAGATE_CLIENT_ID", "")
 VELORAGATE_CLIENT_SECRET = os.getenv("VELORAGATE_CLIENT_SECRET", "")
@@ -101,6 +101,8 @@ def add_item():
     product_ids = session.get("cart_product_ids", [])
     product_ids.append(product_id)
     session["cart_product_ids"] = product_ids
+    session.pop("veloragate_order_id", None)
+    session.pop("veloragate_idempotency_key", None)
     flash(f'{PRODUCTS_BY_ID[product_id]["name"]} was added to your cart.', "success")
     return redirect(url_for("index"))
 
@@ -108,6 +110,8 @@ def add_item():
 @app.post("/clear")
 def clear_cart():
     session.pop("cart_product_ids", None)
+    session.pop("veloragate_order_id", None)
+    session.pop("veloragate_idempotency_key", None)
     flash("Your cart was cleared.", "success")
     return redirect(url_for("index"))
 
@@ -127,75 +131,6 @@ def checkout_page():
     )
 
 
-def card_number_is_valid(card_number):
-    if not card_number.isdigit() or not 13 <= len(card_number) <= 19:
-        return False
-
-    total = 0
-    for index, character in enumerate(reversed(card_number)):
-        digit = int(character)
-        if index % 2 == 1:
-            digit *= 2
-            if digit > 9:
-                digit -= 9
-        total += digit
-    return total % 10 == 0
-
-
-def expiry_is_valid(expiry):
-    try:
-        month_text, year_text = expiry.split("/", maxsplit=1)
-        month = int(month_text)
-        year = int(year_text)
-        if len(year_text) == 2:
-            year += 2000
-        if not 1 <= month <= 12:
-            return False
-    except (TypeError, ValueError):
-        return False
-
-    now = datetime.now()
-    return (year, month) >= (now.year, now.month)
-
-
-@app.post("/pay/card")
-def process_card_payment():
-    cart = get_cart()
-    if not cart:
-        flash("Your cart is empty.", "error")
-        return redirect(url_for("index"))
-
-    cardholder_name = request.form.get("cardholder_name", "").strip()
-    card_number = (
-        request.form.get("card_number", "").strip().replace(" ", "").replace("-", "")
-    )
-    expiry = request.form.get("expiry", "").strip()
-    security_code = request.form.get("security_code", "").strip()
-
-    if (
-        not cardholder_name
-        or not card_number_is_valid(card_number)
-        or not expiry_is_valid(expiry)
-        or not security_code.isdigit()
-        or len(security_code) not in {3, 4}
-    ):
-        flash("Enter valid test-card details. Do not use a real card.", "error")
-        return redirect(url_for("checkout_page"))
-
-    order_id = f"ORDER-{uuid.uuid4().hex[:8].upper()}"
-    total = get_cart_total(cart)
-    result = {
-        "status": "success",
-        "payment_method": f"Test card ending in {card_number[-4:]}",
-        "message": "Mock card payment approved.",
-    }
-
-    session.pop("cart_product_ids", None)
-    return render_template(
-        "results.html", order_id=order_id, total=total, result=result
-    )
-
-
 @app.post("/pay/veloragate")
 def process_veloragate_payment():
     cart = get_cart()
@@ -206,19 +141,31 @@ def process_veloragate_payment():
     if not veloragate_is_enabled():
         abort(404)
 
-    order_id = f"ORDER-{uuid.uuid4().hex[:8].upper()}"
+    # Keep an unfinished order idempotent across a browser retry. A production
+    # merchant would persist this alongside its order rather than Flask session.
+    order_id = session.get("veloragate_order_id")
+    idempotency_key = session.get("veloragate_idempotency_key")
+    if not order_id or not idempotency_key:
+        order_id = f"ORDER-{uuid.uuid7().hex[:8].upper()}"
+        idempotency_key = f"merchant-{uuid.uuid7()}"
+        session["veloragate_order_id"] = order_id
+        session["veloragate_idempotency_key"] = idempotency_key
     total = get_cart_total(cart)
 
+    # Construct POST request header and body
     payload = {
         "order_reference": order_id,
         "amount": str(total),
         "currency": "SGD",
+        "return_url": url_for("payment_return", transaction_ref="{transaction_ref}", _external=True),
     }
     headers = {
         "X-Client-ID": VELORAGATE_CLIENT_ID,
         "X-Client-Secret": VELORAGATE_CLIENT_SECRET,
+        "Idempotency-Key": idempotency_key,
     }
 
+    # Send a HTTP POST request programmatically using requests lib
     try:
         response = requests.post(
             PAYMENT_GATEWAY_URL,
@@ -226,10 +173,12 @@ def process_veloragate_payment():
             headers=headers,
             timeout=(3.05, 10),
         )
-        response.raise_for_status()
+
+        # Transform the json response (in HTTP response body) to python dictionary and check the type
         result = response.json()
         if not isinstance(result, dict):
             raise ValueError("Gateway response must be a JSON object.")
+        
     except (requests.RequestException, ValueError):
         app.logger.exception("Payment gateway request failed")
         result = {
@@ -240,16 +189,91 @@ def process_veloragate_payment():
             "results.html", order_id=order_id, total=total, result=result
         ), 502
 
-    gateway_status = str(result.get("status", "")).strip().lower()
-    accepted_statuses = {"accepted", "approved", "created", "pending", "success"}
-    if gateway_status not in accepted_statuses:
+    # Handle scenario where the transaction is not successful (HTTP response not 200 or 201)
+    if response.status_code not in {200, 201}:
+        gateway_message = str(result.get("message", "The gateway rejected the payment request."))
+        app.logger.warning(
+            "VeloraGate rejected payment intent with HTTP %s: %s",
+            response.status_code,
+            result.get("error", "unknown_error"),
+        )
         return render_template(
-            "results.html", order_id=order_id, total=total, result=result
-        ), 402
+            "results.html",
+            order_id=order_id,
+            total=total,
+            result={
+                "status": "fail",
+                "message": f"VeloraGate rejected the payment request (HTTP {response.status_code}): {gateway_message}",
+                "failure_code": result.get("error", "gateway_rejected"),
+            },
+        ), 502
 
-    session.pop("cart_product_ids", None)
+    # Grab the checkout url sent back by VeloraGate
+    checkout_url = result.get("checkout_url")
+    gateway_url = urlparse(PAYMENT_GATEWAY_URL)
+    parsed_checkout = urlparse(checkout_url) if isinstance(checkout_url, str) else None
+
+    # Handle missing checkout page url
+    if (
+        parsed_checkout is None
+        or parsed_checkout.scheme not in {"http", "https"}
+        or parsed_checkout.netloc != gateway_url.netloc
+        or not parsed_checkout.path.startswith("/checkout/")
+    ):
+        app.logger.error("Gateway returned an invalid checkout URL")
+        return render_template(
+            "results.html",
+            order_id=order_id,
+            total=total,
+            result={"status": "fail", "message": "The payment service returned an invalid checkout link."},
+        ), 502
+
+    # Redirect to veloragate's checkout page
+    return redirect(checkout_url, code=303)
+
+
+@app.get("/payment-return/<transaction_ref>")
+def payment_return(transaction_ref):
+    """Retrieve a completed payment result after the hosted checkout returns."""
+    if not veloragate_is_enabled():
+        abort(404)
+
+    try:
+        response = requests.get(
+            f"{PAYMENT_GATEWAY_URL.rsplit('/payment-intents', 1)[0]}/transactions/{transaction_ref}",
+            headers={
+                "X-Client-ID": VELORAGATE_CLIENT_ID,
+                "X-Client-Secret": VELORAGATE_CLIENT_SECRET,
+            },
+            timeout=(3.05, 10),
+        )
+        response.raise_for_status()
+        result = response.json()
+        if not isinstance(result, dict):
+            raise ValueError("Gateway response must be a JSON object.")
+    except (requests.RequestException, ValueError):
+        app.logger.exception("Payment-status request failed")
+        return render_template(
+            "results.html",
+            order_id="Unknown",
+            total=get_cart_total(get_cart()),
+            result={"status": "fail", "message": "Could not retrieve the payment result. Your cart is unchanged."},
+        ), 502
+
+    if result.get("status") == "approved":
+        session.pop("cart_product_ids", None)
+        session.pop("veloragate_order_id", None)
+        session.pop("veloragate_idempotency_key", None)
+    elif result.get("status") in {"declined", "cancelled"}:
+        # A declined/cancelled intent cannot be confirmed again, so permit a
+        # fresh checkout attempt while retaining the customer's cart.
+        session.pop("veloragate_order_id", None)
+        session.pop("veloragate_idempotency_key", None)
     return render_template(
-        "results.html", order_id=order_id, total=total, result=result
+        "results.html",
+        order_id=result.get("order_reference", "Unknown"),
+        total=result.get("amount", "0.00"),
+        result=result,
     )
 
 

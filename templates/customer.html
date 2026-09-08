@@ -19,6 +19,8 @@
 
 <button class="nav-item" data-screen-target="payment"><i data-lucide="credit-card"></i> Make Payment </button>
 
+<button class="nav-item" data-screen-target="payment-methods"><i data-lucide="wallet-cards"></i> Manage Payment Methods </button>
+
 <button class="nav-item" data-screen-target="history"><i data-lucide="history"></i> Transaction History </button>
 
 <button class="nav-item" data-screen-target="profile"><i data-lucide="circle-user-round"></i> Profile </button>
@@ -111,6 +113,20 @@
 <div class="filters-bar"><div class="search-wrap"><i data-lucide="search"></i><input class="input" placeholder="Search merchant or reference"/></div><select class="input"><option>All statuses</option><option>Successful</option><option>Pending</option><option>Failed</option><option>Flagged</option></select><input class="input" data-date-range="" placeholder="Date range"/><button class="btn btn-primary">Apply Filters</button></div>
 <div class="table-wrap"><table class="data-table"><thead><tr><th>Reference</th><th>Merchant</th><th>Date</th><th>Payment Method</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead><tbody><tr><td class="empty-table-cell" colspan="7">No records available yet.</td></tr></tbody></table></div>
 </article>
+</section>
+<!-- CUSTOMER PAYMENT METHODS -->
+<section class="screen" data-screen="payment-methods" data-title="Manage Payment Methods">
+<div class="page-header"><div><div class="breadcrumb"><span>Customer</span><i data-lucide="chevron-right"></i><span>Payment Methods</span></div><h1>Manage payment methods</h1><p>Add and manage test cards stored securely in your VeloraGate wallet.</p></div></div>
+<div class="dashboard-grid equal">
+<section class="panel panel-pad reveal-left"><h2 style="margin:0 0 8px;font-size:18px">Saved payment methods</h2><p class="small muted">Only masked card details are displayed. Your security code is never stored.</p>
+{% if vault_cards %}
+<div class="stack" style="margin-top:18px;gap:12px">{% for card in vault_cards %}<div class="credential-box"><div class="flex-between"><div><strong>{{ card.card_network|title }} ending in {{ card.last_four_digits }}</strong><div class="small muted" style="margin-top:4px">Expires {{ '%02d'|format(card.exp_month) }}/{{ card.exp_year }}</div></div><form method="post" action="{{ url_for('customer.disable_payment_method', token_id=card.token_id) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="return_to" value="{{ payment_methods_return_to or '' }}"><button class="btn btn-danger btn-sm" type="submit">Remove</button></form></div></div>{% endfor %}</div>
+{% else %}
+<div class="empty-table-cell" style="margin-top:18px">No saved payment methods yet.</div>
+{% endif %}
+</section>
+<section class="panel panel-pad reveal-right"><h2 style="margin:0 0 8px;font-size:18px">Add a test card</h2><p class="small muted">For this demonstration, enter only an issued test card. This form is hosted by VeloraGate, never the merchant.</p><form method="post" action="{{ url_for('customer.add_payment_method') }}" style="margin-top:18px"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="return_to" value="{{ payment_methods_return_to or '' }}"><div class="form-field"><label for="vault-card-number">Card number</label><input class="input" id="vault-card-number" name="card_number" inputmode="numeric" autocomplete="cc-number" maxlength="23" placeholder="4242 4242 4242 4242" required></div><div class="form-grid"><div class="form-field"><label for="vault-exp-month">Expiry month</label><input class="input" id="vault-exp-month" name="exp_month" inputmode="numeric" autocomplete="cc-exp-month" min="1" max="12" placeholder="MM" required></div><div class="form-field"><label for="vault-exp-year">Expiry year</label><input class="input" id="vault-exp-year" name="exp_year" inputmode="numeric" autocomplete="cc-exp-year" placeholder="YYYY" required></div><div class="form-field"><label for="vault-cvc">Security code</label><input class="input" id="vault-cvc" name="cvc" type="password" inputmode="numeric" autocomplete="cc-csc" maxlength="4" required></div></div><button class="btn btn-primary" type="submit">Save test card</button></form></section>
+</div>
 </section>
 <!-- PROFILE -->
 <section class="screen" data-screen="profile" data-title="Customer Profile">

@@ -50,6 +50,9 @@ class SimulatedBankAccount(db.Model):
         nullable=False,
     )
     account_number = db.Column(db.String(34), unique=True, nullable=False)
+    # The issuer identifies the demonstration card by a one-way password hash.
+    # It does not store a raw PAN, and VeloraGate never stores this issuer data.
+    card_number_hash = db.Column(db.String(255), unique=True, nullable=True)
     account_holder_name = db.Column(db.String(150), nullable=False)
     account_holder_email = db.Column(db.String(255))
     balance = db.Column(db.Numeric(12, 2), nullable=False, server_default="0.00")

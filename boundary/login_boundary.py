@@ -1,4 +1,5 @@
 from functools import wraps
+from urllib.parse import urlparse
 
 from flask import (
     Blueprint,
@@ -27,6 +28,16 @@ ROLE_ENDPOINTS = {
     "merchant": "merchant.portal",
     "admin": "admin.portal",
 }
+
+
+def _safe_next_path(candidate: str | None) -> str | None:
+    """Accept only local absolute paths for post-login redirects."""
+    if not candidate:
+        return None
+    parsed = urlparse(candidate)
+    if parsed.scheme or parsed.netloc or not candidate.startswith("/"):
+        return None
+    return candidate
 
 
 def begin_email_verification(user: User):
@@ -89,7 +100,11 @@ def login():
     if request.method == "GET":
         if endpoint := ROLE_ENDPOINTS.get(session.get("role")):
             return redirect(url_for(endpoint))
-        return render_template("login.html")
+        return render_template(
+            "login.html", next_path=_safe_next_path(request.args.get("next"))
+        )
+
+    next_path = _safe_next_path(request.form.get("next"))
 
     result = authenticate_user(
         email=request.form.get("email", ""),
@@ -101,6 +116,8 @@ def login():
         if result.user is not None and result.user.account_status == "inactive":
             return begin_email_verification(result.user)
         flash(result.message, "error")
+        if next_path:
+            return redirect(url_for("auth.login", next=next_path))
         return redirect(url_for("auth.login"))
 
     user = result.user
@@ -112,7 +129,7 @@ def login():
     session["role"] = user.role
     session.permanent = request.form.get("remember") == "on"
 
-    return redirect(url_for(endpoint))
+    return redirect(next_path or url_for(endpoint))
 
 
 @login_blueprint.route("/verify-registration", methods=["GET", "POST"])

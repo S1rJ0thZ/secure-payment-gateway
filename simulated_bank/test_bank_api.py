@@ -20,10 +20,15 @@ from control.bank_control import (  # noqa: E402
     authenticate_bank,
     authorise_payment,
     lookup_authorisation,
+    rotate_bank_api_key,
     verify_signature,
 )
 from database import db  # noqa: E402
-from entity.simulated_bank import SimulatedBank, SimulatedBankAccount  # noqa: E402
+from entity.simulated_bank import (  # noqa: E402
+    BankAuthorisation,
+    SimulatedBank,
+    SimulatedBankAccount,
+)
 
 
 PASSED = 0
@@ -53,6 +58,7 @@ def seed():
     account = SimulatedBankAccount(
         bank_id=bank.bank_id,
         account_number="SIM0000000001",
+        card_number_hash=generate_password_hash("4242424242424242"),
         account_holder_name="Alice Tan",
         account_holder_email="alice@example.com",
         balance=Decimal("500.00"),
@@ -87,15 +93,15 @@ def main() -> None:
         check("wrong api key rejected", authenticate_bank("SIMBANK1", "wrong-key") is None)
         check("unknown bank code rejected", authenticate_bank("NOPE", "test-api-key") is None)
 
-        print("\nApproved payment")
+        print("\nApproved card payment")
         result = authorise_payment(
             bank=bank,
-            account_number="SIM0000000001",
+            account_number="4242424242424242",
             transaction_ref="TXN-000001",
             idempotency_key="IDEM-000001",
             raw_amount="100.00",
         )
-        check("approved", result.decision == "approved")
+        check("hashed demonstration card approves", result.decision == "approved")
         check("balance debited to 400.00", db.session.get(SimulatedBankAccount, account.account_id).balance == Decimal("400.00"))
         check(
             "signature verifies",
@@ -213,6 +219,16 @@ def main() -> None:
         status_result = client.get("/api/bank/authorisation/TXN-000010", headers=headers)
         check("status endpoint returns decision", status_result.status_code == 200 and status_result.get_json()["decision"] == "approved")
         check("unknown ref returns 404", client.get("/api/bank/authorisation/TXN-999999", headers=headers).status_code == 404)
+
+        print("\nBank API-key rotation")
+        account_count_before = db.session.query(SimulatedBankAccount).count()
+        authorisation_count_before = db.session.query(BankAuthorisation).count()
+        rotation = rotate_bank_api_key("SIMBANK1")
+        check("active bank key rotates", rotation.success and bool(rotation.api_key))
+        check("old bank key is rejected", authenticate_bank("SIMBANK1", "test-api-key") is None)
+        check("replacement bank key authenticates", authenticate_bank("SIMBANK1", rotation.api_key or "") is not None)
+        check("rotation preserves bank accounts", db.session.query(SimulatedBankAccount).count() == account_count_before)
+        check("rotation preserves authorisation history", db.session.query(BankAuthorisation).count() == authorisation_count_before)
 
     print(f"\n{PASSED} passed, {FAILED} failed")
     raise SystemExit(1 if FAILED else 0)

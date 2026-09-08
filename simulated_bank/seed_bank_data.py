@@ -27,10 +27,10 @@ BANKS = [
 # Demonstration accounts, chosen to cover the decline paths as well as the
 # approval path so every branch can be shown during the presentation.
 ACCOUNTS = [
-    ("SIM0000000001", "Alice Tan", "alice@example.com", Decimal("1000.00"), "SGD", "active"),
-    ("SIM0000000002", "Bharath Kumar", "bharath@example.com", Decimal("50.00"), "SGD", "active"),
-    ("SIM0000000003", "Chloe Lim", "chloe@example.com", Decimal("2500.00"), "SGD", "frozen"),
-    ("SIM0000000004", "Daniel Ong", "daniel@example.com", Decimal("800.00"), "USD", "active"),
+    ("SIM0000000001", "4242424242424242", "Alice Tan", "alice@example.com", Decimal("1000.00"), "SGD", "active"),
+    ("SIM0000000002", "4000000000000002", "Bharath Kumar", "bharath@example.com", Decimal("50.00"), "SGD", "active"),
+    ("SIM0000000003", "4000000000000069", "Chloe Lim", "chloe@example.com", Decimal("2500.00"), "SGD", "frozen"),
+    ("SIM0000000004", "4012888888881881", "Daniel Ong", "daniel@example.com", Decimal("800.00"), "USD", "active"),
 ]
 
 
@@ -71,19 +71,22 @@ def seed_accounts() -> None:
         return
 
     created = 0
-    for number, holder, email, balance, currency, status in ACCOUNTS:
+    for number, test_card, holder, email, balance, currency, status in ACCOUNTS:
         existing = db.session.execute(
             select(SimulatedBankAccount).where(
                 SimulatedBankAccount.account_number == number
             )
         ).scalar_one_or_none()
         if existing is not None:
+            if not existing.card_number_hash:
+                existing.card_number_hash = generate_password_hash(test_card)
             continue
 
         db.session.add(
             SimulatedBankAccount(
                 bank_id=bank.bank_id,
                 account_number=number,
+                card_number_hash=generate_password_hash(test_card),
                 account_holder_name=holder,
                 account_holder_email=email,
                 balance=balance,
@@ -95,12 +98,11 @@ def seed_accounts() -> None:
 
     db.session.commit()
     print(f"Created {created} simulated bank account(s) at {bank.bank_name}.")
-    if created:
-        print("\nDemonstration accounts:")
-        print("  SIM0000000001  Alice Tan       1000.00 SGD  active  approves normally")
-        print("  SIM0000000002  Bharath Kumar     50.00 SGD  active  triggers insufficient_funds")
-        print("  SIM0000000003  Chloe Lim       2500.00 SGD  frozen  triggers account_not_active")
-        print("  SIM0000000004  Daniel Ong       800.00 USD  active  triggers currency_mismatch")
+    print("\nDemonstration accounts:")
+    print("  4242 4242 4242 4242  Alice Tan       1000.00 SGD  active  approves normally")
+    print("  4000 0000 0000 0002  Bharath Kumar     50.00 SGD  active  triggers insufficient_funds")
+    print("  4000 0000 0000 0069  Chloe Lim       2500.00 SGD  frozen  triggers account_not_active")
+    print("  4012 8888 8888 1881  Daniel Ong       800.00 USD  active  triggers currency_mismatch")
 
 
 def main() -> None:

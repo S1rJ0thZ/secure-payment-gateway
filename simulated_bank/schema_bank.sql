@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS simulated_bank_accounts (
     account_id           INT UNSIGNED  NOT NULL AUTO_INCREMENT,
     bank_id              INT UNSIGNED  NOT NULL,
     account_number       VARCHAR(34)   NOT NULL,
+    card_number_hash     VARCHAR(255)  NULL,
     account_holder_name  VARCHAR(150)  NOT NULL,
     account_holder_email VARCHAR(255)  NULL,
     balance              DECIMAL(12,2) NOT NULL DEFAULT 0.00,
@@ -27,6 +28,7 @@ CREATE TABLE IF NOT EXISTS simulated_bank_accounts (
     created_at           DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (account_id),
     UNIQUE KEY uq_bank_accounts_number (account_number),
+    UNIQUE KEY uq_bank_accounts_card_hash (card_number_hash),
     CONSTRAINT fk_bank_accounts_bank
         FOREIGN KEY (bank_id) REFERENCES simulated_banks (bank_id)
         ON DELETE CASCADE ON UPDATE CASCADE

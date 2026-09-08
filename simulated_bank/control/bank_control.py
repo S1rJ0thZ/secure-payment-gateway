@@ -8,12 +8,13 @@ import hashlib
 import hmac
 import os
 import re
+import secrets
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from database import db
 from entity.simulated_bank import (
@@ -37,6 +38,16 @@ class AuthorisationResult:
     decline_reason: str | None = None
     authorisation_id: int | None = None
     signature: str | None = None
+
+
+@dataclass(frozen=True)
+class BankKeyRotationResult:
+    """Result of an administrator-initiated simulated-bank key rotation."""
+
+    success: bool
+    message: str
+    bank_code: str | None = None
+    api_key: str | None = None
 
 
 def _signing_key() -> bytes:
@@ -100,6 +111,49 @@ def authenticate_bank(bank_code: str, api_key: str) -> SimulatedBank | None:
     return bank
 
 
+def rotate_bank_api_key(bank_code: str) -> BankKeyRotationResult:
+    """Replace one bank's API-key hash without changing accounts or history.
+
+    This function is intentionally used only by the local administrator CLI,
+    not by an HTTP endpoint. The plaintext replacement key exists only in the
+    returned result so the caller can display it once to the operator.
+    """
+    code = (bank_code or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{2,20}", code):
+        return BankKeyRotationResult(False, "Provide a valid bank code.")
+
+    try:
+        # Retrieve the bank record
+        bank = db.session.execute(
+            select(SimulatedBank)
+            .where(SimulatedBank.bank_code == code)
+            .with_for_update()
+        ).scalar_one_or_none()
+
+        # Check if no bank record found OR bank is not active
+        if bank is None:
+            return BankKeyRotationResult(False, "The requested bank was not found.")
+        if bank.status != "active":
+            return BankKeyRotationResult(False, "The requested bank is not active.")
+
+        # Generate new key, hash and store new key
+        replacement_key = secrets.token_urlsafe(32)
+        bank.api_key_hash = generate_password_hash(replacement_key)
+        db.session.commit()
+
+        # Return code and key if successful
+        return BankKeyRotationResult(
+            True,
+            "Bank API key rotated successfully.",
+            bank_code=bank.bank_code,
+            api_key=replacement_key,
+        )
+    
+    except SQLAlchemyError:
+        db.session.rollback()
+        return BankKeyRotationResult(False, "The bank API key could not be rotated.")
+
+
 def _parse_amount(raw_amount) -> Decimal | None:
     try:
         amount = Decimal(str(raw_amount))
@@ -116,6 +170,39 @@ def _existing_authorisation(idempotency_key: str) -> BankAuthorisation | None:
             BankAuthorisation.idempotency_key == idempotency_key
         )
     ).scalar_one_or_none()
+
+
+def _find_account_for_payment_identifier(
+    *, bank_id: int, payment_identifier: str
+) -> SimulatedBankAccount | None:
+    """Find an issuer account using a legacy account number or a hashed demo PAN.
+
+    The account-number path keeps the bank's direct unit tests backwards
+    compatible. Card checks intentionally happen only inside the issuing bank;
+    neither the gateway nor the database sees a stored PAN.
+    """
+    account = db.session.execute(
+        select(SimulatedBankAccount)
+        .where(
+            SimulatedBankAccount.account_number == payment_identifier,
+            SimulatedBankAccount.bank_id == bank_id,
+        )
+        .with_for_update()
+    ).scalar_one_or_none()
+    if account is not None:
+        return account
+
+    accounts = db.session.execute(
+        select(SimulatedBankAccount)
+        .where(SimulatedBankAccount.bank_id == bank_id)
+        .with_for_update()
+    ).scalars()
+    for candidate in accounts:
+        if candidate.card_number_hash and check_password_hash(
+            candidate.card_number_hash, payment_identifier
+        ):
+            return candidate
+    return None
 
 
 def _record_decision(
@@ -199,14 +286,9 @@ def authorise_payment(
                 signature=replay.signature,
             )
 
-        account = db.session.execute(
-            select(SimulatedBankAccount)
-            .where(
-                SimulatedBankAccount.account_number == account_number,
-                SimulatedBankAccount.bank_id == bank.bank_id,
-            )
-            .with_for_update()
-        ).scalar_one_or_none()
+        account = _find_account_for_payment_identifier(
+            bank_id=bank.bank_id, payment_identifier=account_number
+        )
 
         if account is None:
             record = _record_decision(

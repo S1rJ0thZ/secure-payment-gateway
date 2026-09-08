@@ -12,7 +12,7 @@ pip install -r requirements.txt
 ```
 
 3. Copy `.env.example` to `.env` and configure either `DATABASE_URL` or the Aiven MySQL variables.
-4. Run `schema_merchant_api_keys.sql` and `schema_audit_logs.sql` once in the Aiven Query Editor to create the merchant credential and audit-history tables.
+4. Run `schema_merchant_api_keys.sql`, `schema_audit_logs.sql`, and `schema_payments.sql` once in the Aiven Query Editor. These create merchant credentials, audit history, the hosted-checkout transaction model, the card vault, and the configured card method.
 5. Start the application:
 
 ```bash
@@ -45,6 +45,7 @@ The application will no longer apply MySQL-specific TLS connection arguments to 
 - `test/test_create_account.py` — interactive helper for creating and OTP-verifying a test account
 - `schema_merchant_api_keys.sql` — one-time MySQL schema for issued merchant API credentials
 - `schema_audit_logs.sql` — one-time MySQL schema for append-only activity history
+- `schema_payments.sql` — hosted-checkout payment, card-vault and payment-method tables
 
 Merchant registration needs outbound HTTPS access to `data.gov.sg`. If the open-data
 service is unavailable, registration stops safely and asks the merchant to try again.
@@ -53,6 +54,34 @@ service is unavailable, registration stops safely and asks the merchant to try a
 ## Security notes
 
 All state-changing Flask forms use CSRF tokens. Passwords and merchant API secrets are hashed with Werkzeug before storage. An API secret is shown only in the response that creates or rotates it; a lost secret must be rotated. Security and account activity is written to the append-only audit history without storing passwords, OTP codes or API secrets. Do not commit `.env`, database passwords, API secrets, CA private material or production secret keys. The included `.gitignore` already excludes `.env`.
+
+## Hosted card-payment demonstration
+
+The merchant creates `POST /api/v1/payment-intents` with its `X-Client-ID`,
+`X-Client-Secret`, and a unique 16–64 character `Idempotency-Key`, then redirects
+the browser to the returned `checkout_url`. Card data is entered only at that
+gateway route. A customer signs in before confirmation and selects an owned,
+masked saved card. New demonstration cards are added only through the customer
+portal's **Manage Payment Methods** screen; the gateway stores no CVC and stores
+only an encrypted PAN plus an internal token. The current MVP omits fraud
+evaluation and rules by design.
+
+Start the simulated bank separately after running `simulated_bank/schema_bank.sql`
+and `python simulated_bank/seed_bank_data.py`. For an existing bank database,
+run `simulated_bank/schema_bank_card_hash_migration.sql` first. The approval test
+card is `4242 4242 4242 4242`, with any future expiry and any 3-digit CVC. It is
+a demo identifier only; never enter a real card.
+
+If the gateway's `BANK_API_KEY` is lost or rejected, preserve the demonstration
+accounts and authorisation history by rotating just that credential from the
+`simulated_bank` folder:
+
+```powershell
+..\venv\Scripts\python.exe .\rotate_bank_api_key.py --bank-code SIMDBS
+```
+
+Copy the one-time `BANK_API_KEY` output into the gateway root `.env` and restart
+VeloraGate. Do not rerun bank seeding merely to recover an existing API key.
 
 Audit records form an HMAC-SHA-256 chain using a purpose-derived key based on
 `SECRET_KEY`. Keep `SECRET_KEY` stable and backed up securely: replacing it also
