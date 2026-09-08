@@ -1,13 +1,10 @@
-"""Create Simulated Bank B and demo accounts for development and demonstration.
+"""Seed Simulated Bank B with independent demo customers and accounts.
 
-Run with:  python seed_bank_data.py
-
-Prints the generated API keys once. They are stored only as hashes, so record
-them when they are shown, then put the one for your chosen bank into
-VeloraGate's .env as BANK_B_API_KEY.
+Run with: python seed_bank_data.py
 """
 
 import secrets
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -15,100 +12,88 @@ from werkzeug.security import generate_password_hash
 
 from app import app
 from database import db
-from entity.simulated_bank import SimulatedBank, SimulatedBankAccount
+from entity.simulated_bank import SimulatedBank, SimulatedBankAccount, SimulatedBankCustomer
 
+BANKS = [('BANKB', 'Simulated Bank B')]
 
-BANKS = [
-    ("BANKB", "Simulated Bank B"),
+CUSTOMERS = [
+    ('B-CUST-000001', 'Marcus Lee', 'marcus.lee@bankb.test', '81112222', '1996-06-18', 'active'),
+    ('B-CUST-000002', 'Chloe Wong', 'chloe.wong@bankb.test', '82223333', '2001-02-09', 'active'),
+    ('B-CUST-000003', 'Daniel Goh', 'daniel.goh@bankb.test', '83334444', '1995-12-30', 'active'),
+    ('B-CUST-000004', 'Alice Tan', 'alice.tan@bankb.test', '91234567', '1999-04-12', 'active')
 ]
 
-# Demonstration accounts, chosen to cover the decline paths as well as the
-# approval path so every branch can be shown during the presentation.
 ACCOUNTS = [
-    ("SIM0000000001", "Alice Tan", "alice@example.com", Decimal("1000.00"), "SGD", "active"),
-    ("SIM0000000002", "Bharath Kumar", "bharath@example.com", Decimal("50.00"), "SGD", "active"),
-    ("SIM0000000003", "Chloe Lim", "chloe@example.com", Decimal("2500.00"), "SGD", "frozen"),
-    ("SIM0000000004", "Daniel Ong", "daniel@example.com", Decimal("800.00"), "USD", "active"),
+    ('B-CUST-000001', 'B20000000001', 'savings', Decimal('1800.00'), 'SGD', 'active'),
+    ('B-CUST-000002', 'B20000000002', 'savings', Decimal('25.00'), 'SGD', 'active'),
+    ('B-CUST-000003', 'B20000000003', 'current', Decimal('3200.00'), 'SGD', 'frozen'),
+    ('B-CUST-000004', 'B20000000004', 'savings', Decimal('600.00'), 'USD', 'active')
 ]
 
 
 def seed_banks() -> dict[str, str]:
-    """Create the simulated banks, returning their plaintext API keys."""
     issued: dict[str, str] = {}
-
     for code, name in BANKS:
-        existing = db.session.execute(
-            select(SimulatedBank).where(SimulatedBank.bank_code == code)
-        ).scalar_one_or_none()
+        existing = db.session.execute(select(SimulatedBank).where(SimulatedBank.bank_code == code)).scalar_one_or_none()
         if existing is not None:
-            print(f"Bank {code} already exists, skipping.")
+            print(f"Bank {code} already exists, skipping bank creation.")
             continue
-
         api_key = secrets.token_urlsafe(24)
-        db.session.add(
-            SimulatedBank(
-                bank_code=code,
-                bank_name=name,
-                api_key_hash=generate_password_hash(api_key),
-                status="active",
-            )
-        )
+        db.session.add(SimulatedBank(bank_code=code, bank_name=name, api_key_hash=generate_password_hash(api_key), status="active"))
         issued[code] = api_key
-
     db.session.commit()
     return issued
 
 
-def seed_accounts() -> None:
-    """Create demonstration accounts at the first simulated bank."""
-    bank = db.session.execute(
-        select(SimulatedBank).order_by(SimulatedBank.bank_id)
-    ).scalars().first()
+def seed_customers_and_accounts() -> None:
+    bank = db.session.execute(select(SimulatedBank).where(SimulatedBank.bank_code == 'BANKB')).scalar_one_or_none()
     if bank is None:
-        print("No simulated banks exist, nothing to attach accounts to.")
+        print("Bank does not exist; nothing to seed.")
         return
 
-    created = 0
-    for number, holder, email, balance, currency, status in ACCOUNTS:
-        existing = db.session.execute(
-            select(SimulatedBankAccount).where(
-                SimulatedBankAccount.account_number == number
+    customers_by_ref = {}
+    created_customers = 0
+    for ref, name, email, phone, dob, status in CUSTOMERS:
+        customer = db.session.execute(
+            select(SimulatedBankCustomer).where(
+                SimulatedBankCustomer.bank_id == bank.bank_id,
+                SimulatedBankCustomer.customer_reference == ref,
             )
         ).scalar_one_or_none()
+        if customer is None:
+            customer = SimulatedBankCustomer(
+                bank_id=bank.bank_id, customer_reference=ref, full_name=name, email=email,
+                phone_number=phone, date_of_birth=date.fromisoformat(dob), status=status,
+            )
+            db.session.add(customer)
+            db.session.flush()
+            created_customers += 1
+        customers_by_ref[ref] = customer
+
+    created_accounts = 0
+    for customer_ref, number, account_type, balance, currency, status in ACCOUNTS:
+        existing = db.session.execute(select(SimulatedBankAccount).where(SimulatedBankAccount.account_number == number)).scalar_one_or_none()
         if existing is not None:
             continue
-
-        db.session.add(
-            SimulatedBankAccount(
-                bank_id=bank.bank_id,
-                account_number=number,
-                account_holder_name=holder,
-                account_holder_email=email,
-                balance=balance,
-                currency=currency,
-                status=status,
-            )
-        )
-        created += 1
+        customer = customers_by_ref[customer_ref]
+        db.session.add(SimulatedBankAccount(
+            bank_id=bank.bank_id, customer_id=customer.customer_id, account_number=number,
+            account_type=account_type, balance=balance, currency=currency, status=status,
+        ))
+        created_accounts += 1
 
     db.session.commit()
-    print(f"Created {created} simulated bank account(s) at {bank.bank_name}.")
-    if created:
-        print("\nDemonstration accounts:")
-        print("  SIM0000000001  Alice Tan       1000.00 SGD  active  approves normally")
-        print("  SIM0000000002  Bharath Kumar     50.00 SGD  active  triggers insufficient_funds")
-        print("  SIM0000000003  Chloe Lim       2500.00 SGD  frozen  triggers account_not_active")
-        print("  SIM0000000004  Daniel Ong       800.00 USD  active  triggers currency_mismatch")
+    print(f"Created {created_customers} customer(s) and {created_accounts} account(s) at {bank.bank_name}.")
+    print("Customer uniqueness is based on customer_reference within this bank; email/phone are not primary identifiers.")
 
 
 def main() -> None:
     with app.app_context():
         db.create_all()
         issued = seed_banks()
-        seed_accounts()
-
+        seed_customers_and_accounts()
     if issued:
-        print("\nRecord these API keys now, they are not stored in plaintext:")
+        print("\nRecord this API key now; it is stored only as a hash:")
         for code, key in issued.items():
             print(f"  {code}  {key}")
 

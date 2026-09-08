@@ -23,7 +23,7 @@ from control.bank_control import (  # noqa: E402
     verify_signature,
 )
 from database import db  # noqa: E402
-from entity.simulated_bank import SimulatedBank, SimulatedBankAccount  # noqa: E402
+from entity.simulated_bank import SimulatedBank, SimulatedBankAccount, SimulatedBankCustomer  # noqa: E402
 
 
 PASSED = 0
@@ -50,11 +50,22 @@ def seed():
     db.session.add(bank)
     db.session.flush()
 
+    customer = SimulatedBankCustomer(
+        bank_id=bank.bank_id,
+        customer_reference="TEST-CUST-000001",
+        full_name="Alice Tan",
+        email="alice@example.com",
+        phone_number="91234567",
+        status="active",
+    )
+    db.session.add(customer)
+    db.session.flush()
+
     account = SimulatedBankAccount(
         bank_id=bank.bank_id,
+        customer_id=customer.customer_id,
         account_number="SIM0000000001",
-        account_holder_name="Alice Tan",
-        account_holder_email="alice@example.com",
+        account_type="savings",
         balance=Decimal("500.00"),
         currency="SGD",
         status="active",
@@ -79,7 +90,7 @@ def main() -> None:
         check(
             "only bank tables are defined",
             table_names
-            == {"simulated_banks", "simulated_bank_accounts", "bank_authorisations"},
+            == {"simulated_banks", "simulated_bank_customers", "simulated_bank_accounts", "bank_authorisations"},
         )
 
         print("\nAuthentication")
@@ -151,8 +162,9 @@ def main() -> None:
 
         frozen = SimulatedBankAccount(
             bank_id=bank.bank_id,
+            customer_id=customer.customer_id,
             account_number="SIM0000000009",
-            account_holder_name="Chloe Lim",
+            account_type="savings",
             balance=Decimal("900.00"),
             currency="SGD",
             status="frozen",
