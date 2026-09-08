@@ -103,4 +103,4 @@ def authorisation_status(transaction_ref: str):
 @bank_blueprint.get("/health")
 def health():
     """Lightweight readiness check used during integration testing."""
-    return jsonify({"status": "ok", "service": "simulated-bank"})
+    return jsonify({"status": "ok", "service": "simulated-bank-a", "bank_code": "BANKA"})

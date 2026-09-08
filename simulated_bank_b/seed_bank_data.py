@@ -1,10 +1,10 @@
-"""Create simulated banks and accounts for development and demonstration.
+"""Create Simulated Bank B and demo accounts for development and demonstration.
 
 Run with:  python seed_bank_data.py
 
 Prints the generated API keys once. They are stored only as hashes, so record
 them when they are shown, then put the one for your chosen bank into
-VeloraGate's .env as BANK_API_KEY.
+VeloraGate's .env as BANK_B_API_KEY.
 """
 
 import secrets
@@ -19,9 +19,7 @@ from entity.simulated_bank import SimulatedBank, SimulatedBankAccount
 
 
 BANKS = [
-    ("SIMDBS", "Simulated DBS Bank"),
-    ("SIMUOB", "Simulated UOB Bank"),
-    ("SIMOCBC", "Simulated OCBC Bank"),
+    ("BANKB", "Simulated Bank B"),
 ]
 
 # Demonstration accounts, chosen to cover the decline paths as well as the

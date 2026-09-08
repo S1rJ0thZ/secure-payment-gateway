@@ -1,8 +1,11 @@
--- Schema for the standalone simulated bank service.
---
--- These tables belong to the bank, not to VeloraGate. Nothing here references
--- a VeloraGate table, so the bank can be created, migrated, and dropped
--- independently of the payment gateway.
+-- Simulated Bank C database schema.
+-- This database is independent from VeloraGate and the other simulated banks.
+
+CREATE DATABASE IF NOT EXISTS simulated_bank_c
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_unicode_ci;
+
+USE simulated_bank_c;
 
 CREATE TABLE IF NOT EXISTS simulated_banks (
     bank_id      INT UNSIGNED NOT NULL AUTO_INCREMENT,

@@ -36,7 +36,7 @@ def _database_uri() -> str:
     user = os.getenv("BANK_DB_USER", "avnadmin")
     host = os.getenv("BANK_DB_HOST", "")
     port = os.getenv("BANK_DB_PORT", "18489")
-    name = os.getenv("BANK_DB_NAME", "simulated_bank")
+    name = os.getenv("BANK_DB_NAME", "simulated_bank_b")
 
     return (
         f"mysql+pymysql://{quote_plus(user)}:{quote_plus(password)}"

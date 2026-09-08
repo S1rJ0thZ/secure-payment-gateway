@@ -6,7 +6,7 @@ a payment gateway, so the two are deliberately kept apart. VeloraGate reaches
 this service over HTTP using the credentials issued by seed_bank_data.py.
 
 Run with:  python app.py
-Defaults to port 5001 so it can run alongside VeloraGate on port 5000.
+Defaults to port 5002 so all simulated banks can run alongside VeloraGate.
 """
 
 import os
@@ -45,5 +45,5 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    port = int(os.getenv("BANK_PORT", "5001"))
+    port = int(os.getenv("BANK_PORT", "5002"))
     app.run(port=port, debug=_env_flag("FLASK_DEBUG"))
