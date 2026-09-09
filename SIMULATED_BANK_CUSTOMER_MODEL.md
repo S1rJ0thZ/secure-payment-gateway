@@ -8,4 +8,4 @@ Each simulated bank owns an independent customer namespace.
 - `customer_id` is the internal database PK used to link one customer to one or more accounts.
 - A real person can appear in multiple simulated banks, but receives a different customer reference in each bank.
 
-The seed data intentionally overlaps Alice Tan between Banks A/B and Sarah Ng between Banks A/C to demonstrate this independence.
+The SQL demo data intentionally overlaps Alice Tan between Banks A/B and Sarah Ng between Banks A/C to demonstrate this independence.

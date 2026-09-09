@@ -3,7 +3,7 @@
 This runs as its own application, separate from VeloraGate. A real financial
 institution is an external party reached over the network, not a module inside
 a payment gateway, so the two are deliberately kept apart. VeloraGate reaches
-this service over HTTP using the credentials issued by seed_bank_data.py.
+this service over HTTP using credentials provisioned by the root SQL setup script.
 
 Run with:  python app.py
 Defaults to port 5002 so all simulated banks can run alongside VeloraGate.
