@@ -1,84 +1,56 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Payment Result</title>
-<style>
-*{
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-    font-family: Arial, sans-serif;
-}
-
-body {
-    max-width: 700px;
-    margin: 40px auto;
-    padding: 0 20px;
-    background-color: #f7f9fa;
-}
-
-.box {
-    background: white;
-    padding: 30px;
-    border-radius: 12px;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.08);
-}
-
-h1 {
-    margin-bottom: 20px;
-    text-align: center;
-    color: #222;
-}
-
-.order {
-    font-size: 16px;
-    margin-bottom: 16px;
-    color: #444;
-}
-
-pre {
-    background: #f4f4f4;
-    padding: 14px;
-    border-radius: 6px;
-    overflow-x: auto;
-    font-size: 14px;
-    color: #333;
-}
-
-.back {
-    margin-top: 24px;
-    text-align: center;
-}
-
-.back a {
-    display: inline-block;
-    padding: 10px 20px;
-    background-color: #2563eb;
-    color: white;
-    border-radius: 8px;
-    font-size: 15px;
-    text-decoration: none;
-}
-
-.back a:hover {
-    background-color: #1d4ed8;
-}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Payment result — Demo Store</title>
+  <style>
+    :root { font-family: Inter, Arial, sans-serif; color: #152238; background: #f3f6fb; }
+    * { box-sizing: border-box; } body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 28px 16px; }
+    main { width: min(100%, 620px); background: #fff; border-radius: 18px; padding: 34px; box-shadow: 0 18px 50px rgba(30, 53, 87, .14); }
+    .brand { color: #52637b; font-size: .84rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+    .hero { display: flex; align-items: center; gap: 16px; margin: 18px 0 26px; }
+    .icon { display: grid; place-items: center; width: 52px; height: 52px; flex: 0 0 52px; border-radius: 50%; font-size: 1.65rem; font-weight: 800; background: #eef3fb; color: #43627f; }
+    h1 { margin: 0; font-size: 1.55rem; } .message { margin: 5px 0 0; color: #5c6b80; line-height: 1.45; }
+    .approved .icon { color: #14734a; background: #e7f7ee; } .declined .icon, .fail .icon, .unknown .icon { color: #ad3131; background: #ffeded; }
+    .pending .icon, .processing .icon { color: #956611; background: #fff6db; }
+    .badge { display: inline-block; margin-bottom: 18px; padding: 6px 10px; border-radius: 999px; color: #40516a; background: #edf2f8; font-size: .8rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+    .approved .badge { color: #14613f; background: #e7f7ee; } .declined .badge, .fail .badge, .unknown .badge { color: #9d2929; background: #ffeded; }
+    .pending .badge, .processing .badge { color: #815a0c; background: #fff6db; }
+    dl { margin: 0; border: 1px solid #e2e8f1; border-radius: 12px; overflow: hidden; } .row { display: flex; justify-content: space-between; gap: 20px; padding: 15px 16px; border-bottom: 1px solid #e8edf4; } .row:last-child { border-bottom: 0; }
+    dt { color: #65758a; } dd { max-width: 65%; margin: 0; text-align: right; font-weight: 700; overflow-wrap: anywhere; } .amount { font-size: 1.12rem; }
+    .reason { margin: 18px 0 0; padding: 13px 15px; border-radius: 10px; background: #fff6db; color: #6e5217; line-height: 1.45; }
+    .actions { margin-top: 26px; text-align: center; } a { display: inline-block; padding: 11px 18px; border-radius: 9px; background: #155ed1; color: #fff; font-weight: 700; text-decoration: none; } a:hover { background: #104da9; }
+    @media (max-width: 440px) { main { padding: 25px; } .row { display: block; } dd { max-width: none; margin-top: 5px; text-align: left; } }
+  </style>
 </head>
 <body>
-<div class="box">
-    <h1>Transaction Result</h1>
+  {% set status = result.get('status', 'unknown')|lower %}
+  {% set is_approved = status in ['approved', 'success'] %}
+  {% set icon = '✓' if is_approved else ('×' if status in ['declined', 'fail', 'cancelled'] else '!') %}
+  <main class="{{ status }}">
+    <div class="brand">Demo Store · VeloraGate</div>
+    <section class="hero" aria-labelledby="result-title">
+      <div class="icon" aria-hidden="true">{{ icon }}</div>
+      <div>
+        <div class="badge">{{ status }}</div>
+        <h1 id="result-title">{% if is_approved %}Payment approved{% elif status == 'declined' %}Payment declined{% else %}Payment update{% endif %}</h1>
+        <p class="message">{{ result.get('message', 'The payment status was returned by VeloraGate.') }}</p>
+      </div>
+    </section>
 
-    <div class="order">Order ID: {{ order_id }}</div>
-    <div class="order">Total: SGD {{ total }}</div>
+    <dl aria-label="Payment details">
+      <div class="row"><dt>Order reference</dt><dd>{{ order_id }}</dd></div>
+      <div class="row"><dt>Amount</dt><dd class="amount">{{ result.get('currency', 'SGD') }} {{ total }}</dd></div>
+      <div class="row"><dt>Gateway reference</dt><dd>{{ result.get('transaction_ref', 'Not available') }}</dd></div>
+      <div class="row"><dt>Transaction status</dt><dd>{{ status|capitalize }}</dd></div>
+    </dl>
 
-    <pre>{{ result | tojson(indent=2) }}</pre>
+    {% if result.get('failure_code') %}
+      <p class="reason"><strong>Reason:</strong> {{ result.get('failure_code')|replace('_', ' ')|capitalize }}</p>
+    {% endif %}
 
-    <div class="back">
-        <a href="{{ url_for('index') }}">← Back to Shop</a>
-    </div>
-</div>
+    <div class="actions"><a href="{{ url_for('index') }}">Back to shop</a></div>
+  </main>
 </body>
 </html>

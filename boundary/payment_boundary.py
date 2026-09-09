@@ -1,0 +1,331 @@
+"""Merchant payment API and gateway-hosted card checkout."""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from urllib.parse import urlparse
+
+from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, session, url_for
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from werkzeug.security import check_password_hash
+
+from boundary.login_boundary import role_required
+from boundary.security import client_ip_address
+from control.audit_log_control import record_audit_log
+from control.payment_control import (
+    active_card_method,
+    authorise_vaulted_card_payment,
+    get_active_vault_card,
+    list_active_vault_cards,
+)
+from database import db
+from entity.merchant import Merchant
+from entity.merchant_api_key import MerchantAPIKey
+from entity.transaction import Transaction
+from entity.user import User
+
+
+payment_blueprint = Blueprint("payment", __name__)
+CHECKOUT_LIFETIME_MINUTES = 30
+
+
+def _api_error(code: str, message: str, status: int):
+    return jsonify({"error": code, "message": message}), status
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _merchant_from_credentials() -> Merchant | None:
+    """Authenticate one server-to-server request using a hashed client secret."""
+    client_id = request.headers.get("X-Client-ID", "").strip()
+    client_secret = request.headers.get("X-Client-Secret", "")
+    if not client_id or not client_secret:
+        return None
+
+    try:
+        # Get the merchant's api key
+        key = db.session.scalar(
+            select(MerchantAPIKey).where(MerchantAPIKey.client_id == client_id)
+        )
+
+        # Check if key exists
+        if (
+            key is None
+            or key.status != "active"
+            or (key.expiry_time is not None and key.expiry_time < _utc_now())
+            or not check_password_hash(key.client_secret_hash, client_secret)
+        ):
+            return None
+
+        # Get merchant record based on api key
+        merchant = db.session.get(Merchant, key.merchant_id)
+        user = db.session.get(User, key.merchant_id)
+
+        # Sanity check + Check user is active
+        if merchant is None or user is None or user.account_status != "active":
+            return None
+
+        # Update the last used timing of the merchant api key
+        key.last_used_at = _utc_now()
+        db.session.commit()     # Commit only once to ensure atomicity 
+        return merchant
+    
+    except SQLAlchemyError:
+        db.session.rollback()   # Roll back in case of db failure
+        return None
+
+
+def _parse_amount(value) -> Decimal | None:
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    if (
+        amount <= 0
+        or amount > Decimal("999999.99")
+        or amount != amount.quantize(Decimal("0.01"))
+    ):
+        return None
+    return amount
+
+
+def _safe_next_path(value: str | None) -> str | None:
+    if not value:
+        return None
+    parsed = urlparse(value)
+    if parsed.scheme or parsed.netloc or not value.startswith("/") or value.startswith("//"):
+        return None
+    return value
+
+
+def _valid_merchant_return_url(value: object) -> str | None:
+    """Validate a browser-return URL supplied by an authenticated merchant."""
+    if value in (None, ""):
+        return None
+    url = str(value).strip()
+    parsed = urlparse(url)
+    if len(url) > 2048 or parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return None
+    return url
+
+
+def _transaction_view(transaction: Transaction) -> dict:
+    return {
+        "transaction_ref": transaction.transaction_ref,
+        "order_reference": transaction.order_reference,
+        "amount": str(transaction.amount),
+        "currency": transaction.currency,
+        "status": transaction.status,
+        "failure_code": transaction.failure_code,
+        "checkout_url": url_for("payment.checkout", transaction_ref=transaction.transaction_ref, _external=True),
+        "expires_at": transaction.checkout_expires_at.isoformat() + "Z",
+    }
+
+
+@payment_blueprint.post("/api/v1/payment-intents")
+def create_payment_intent():
+    """
+    Create the durable pending Transactions row before browser redirection.
+        Input: application/json
+        Output: 
+    """
+    merchant = _merchant_from_credentials()
+    if merchant is None:
+        return _api_error("invalid_credentials", "Merchant API credentials are not valid.", 401)
+
+    # request.get_json()    --> Convert json data (in web request's body) to python dictionary, NOT HTTP request headers (DO request.headers instead )
+    #   Params:
+    #       * silent=True   -> Returns None if json is broken
+    payload = request.get_json(silent=True)
+    
+    # Check the type
+    if not isinstance(payload, dict):
+        return _api_error("invalid_payload", "A JSON request body is required.", 400)
+
+    # Validate json input
+    order_reference = str(payload.get("order_reference", "")).strip()
+    currency = str(payload.get("currency", "SGD")).strip().upper()
+    return_url = _valid_merchant_return_url(payload.get("return_url"))
+    idempotency_key = request.headers.get("Idempotency-Key", "").strip()
+    amount = _parse_amount(payload.get("amount"))
+
+    if not order_reference or len(order_reference) > 128:
+        return _api_error("invalid_order_reference", "A valid order reference is required.", 400)
+    if payload.get("return_url") not in (None, "") and return_url is None:
+        return _api_error("invalid_return_url", "return_url must be an absolute HTTP(S) URL.", 400)
+    if amount is None:
+        return _api_error("invalid_amount", "Amount must be positive with at most two decimal places.", 400)
+    if len(currency) != 3 or not currency.isalpha():
+        return _api_error("invalid_currency", "Currency must be a three-letter code.", 400)
+    if not 16 <= len(idempotency_key) <= 64:
+        return _api_error("invalid_idempotency_key", "Provide a 16-64 character Idempotency-Key header.", 400)
+
+    try:
+        # Check if transaction already exists (Idempotency key prevents duplicate transactions)
+        existing = db.session.scalar(
+            select(Transaction).where(
+                Transaction.merchant_id == merchant.user_id,
+                Transaction.idempotency_key == idempotency_key,
+            )
+        )
+
+        if existing:
+            # Check for db corruption (Another transaction with the same reference but different details exist) 
+            if (
+                existing.amount != amount
+                or existing.currency != currency
+                or existing.order_reference != order_reference
+                or existing.merchant_return_url != return_url
+            ):
+                return _api_error("idempotency_conflict", "This idempotency key was used for another payment request.", 409)
+
+            # Return success (Transaction already created)
+            return jsonify(_transaction_view(existing)), 200
+
+        # Create new transaction 
+        transaction = Transaction(
+            transaction_ref=str(uuid.uuid4()),
+            merchant_id=merchant.user_id,
+            order_reference=order_reference,
+            merchant_return_url=return_url,
+            amount=amount,
+            currency=currency,
+            transaction_type="payment",
+            status="pending",
+            idempotency_key=idempotency_key,
+            checkout_expires_at=_utc_now() + timedelta(minutes=CHECKOUT_LIFETIME_MINUTES),
+        )
+        db.session.add(transaction)
+        db.session.flush()      # Store the new record in current session first
+        response = _transaction_view(transaction)       # Return transaction details as a response
+        db.session.commit()     # Commit current transaction first
+
+    except IntegrityError:
+        db.session.rollback()
+        return _api_error("idempotency_conflict", "A duplicate payment request was detected.", 409)
+    except SQLAlchemyError:
+        db.session.rollback()
+        return _api_error("payment_unavailable", "The payment request could not be created.", 503)
+    
+    # Record in the audit log 
+    record_audit_log(
+        action="payment_intent.created",
+        entity_type="transaction",
+        actor_id=merchant.user_id,
+        target_id=merchant.user_id,
+        entity_id=transaction.transaction_ref,
+        ip_address=client_ip_address(),
+        metadata={"amount": str(amount), "currency": currency, "result": "pending"},
+    )
+
+    # New transaction successfully created
+    return jsonify(response), 201
+
+
+@payment_blueprint.get("/checkout/<transaction_ref>")
+def checkout(transaction_ref: str):
+    # Get transaction record
+    transaction = db.session.get(Transaction, transaction_ref)
+
+    # Check transaction record's status (Is there a record? Is it still pending?, Has it expired?)
+    if transaction is None:
+        abort(404)
+    if transaction.status != "pending" or transaction.checkout_expires_at < _utc_now():
+        return render_template("payment_result.html", transaction=transaction, message="This payment link is no longer available."), 410
+
+    # Check from session token if user exists and retreive their record
+    user_id = session.get("user_id")
+    user = db.session.get(User, user_id) if user_id else None
+
+    # Validate the user's role and account status
+    if user is None or user.role != "customer" or user.account_status != "active":
+        next_path = url_for("payment.checkout", transaction_ref=transaction_ref)    # Set the route to be redirected to after we render the current page
+        flash("Log in as a customer to continue to secure checkout.", "info")
+
+        # Redirect to the to login page to request authorisation and set the next route
+        #   redirect(url, next)
+        #       * next    --> Set the next path after rendering the current page
+        return redirect(url_for("auth.login", next=next_path))
+    
+    # Render checkout page with cards that belong only to this signed-in customer.
+    return render_template(
+        "checkout.html",
+        transaction=transaction,
+        vault_cards=list_active_vault_cards(user.user_id),
+    )
+
+
+@payment_blueprint.post("/api/v1/payment-intents/<transaction_ref>/confirm")
+@role_required("customer")
+def confirm_payment_intent(transaction_ref: str):
+    # Get transaction record and check that:
+    #   * Transaction exists
+    #   * Transaction is still pending
+    #   * Transaction has not expired
+    transaction = db.session.get(Transaction, transaction_ref)
+    if transaction is None:
+        abort(404)
+    if transaction.status != "pending" or transaction.checkout_expires_at < _utc_now():
+        return render_template("payment_result.html", transaction=transaction, message="This payment can no longer be confirmed."), 409
+
+    # The browser submits only an opaque vault token. Ownership and active
+    # status are checked against the signed-in customer before decryption.
+    token_id = request.form.get("vault_token_id")
+
+    # Retrieve vaulted card record
+    selected_card = get_active_vault_card(
+        customer_id=session["user_id"], token_id=token_id
+    )
+
+    # Check if card record exists
+    if selected_card is None:
+        flash("Choose an available saved payment method.", "error")
+        return redirect(url_for("payment.checkout", transaction_ref=transaction_ref))
+
+    # Check if card method is active
+    payment_method = active_card_method()
+    if payment_method is None:
+        return render_template("payment_result.html", transaction=transaction, message="Card payments are not currently available."), 503
+
+    # Authorize card payment
+    result = authorise_vaulted_card_payment(
+        transaction=transaction,
+        customer_id=session["user_id"],
+        token_id=selected_card.token_id,
+        payment_method=payment_method,
+    )
+
+    # Record audit log of payment
+    record_audit_log(
+        action=f"payment.{result.status}",
+        entity_type="transaction",
+        actor_id=session["user_id"],
+        target_id=transaction.merchant_id,
+        entity_id=transaction_ref,
+        ip_address=client_ip_address(),
+        metadata={"result": result.status},
+    )
+    return render_template("payment_result.html", transaction=result.transaction or transaction, message=result.message), (200 if result.success else 409)
+
+
+@payment_blueprint.get("/api/v1/transactions/<transaction_ref>")
+def merchant_transaction_status(transaction_ref: str):
+    merchant = _merchant_from_credentials()
+    if merchant is None:
+        return _api_error("invalid_credentials", "Merchant API credentials are not valid.", 401)
+    transaction = db.session.get(Transaction, transaction_ref)
+    if transaction is None or transaction.merchant_id != merchant.user_id:
+        return _api_error("not_found", "The payment transaction was not found.", 404)
+    return jsonify(_transaction_view(transaction))
+
+
+@payment_blueprint.post("/api/v1/tokens")
+def deprecated_token_endpoint():
+    return _api_error(
+        "hosted_checkout_required",
+        "Use the gateway-hosted checkout rather than embedded card fields.",
+        410,
+    )

@@ -28,6 +28,7 @@ class BankResponse:
     message: str
     decision: str | None = None
     decline_reason: str | None = None
+    authorisation_id: int | None = None
     signature_valid: bool = False
 
 
@@ -114,9 +115,13 @@ def request_authorisation(
     api_key: str | None = None,
 ) -> BankResponse:
     """Send a payment to the simulated bank and validate the signed response."""
+    # Get the API credentials for the bank (Change once you create a simulated card-network)
     headers = _credentials(bank_code, api_key)
+
+    # Set the content
     headers["Content-Type"] = "application/json"
 
+    # Create HTTP body payload
     payload = {
         "account_number": account_number,
         "transaction_ref": transaction_ref,
@@ -125,7 +130,10 @@ def request_authorisation(
         "currency": currency,
     }
 
+    # Commented out for DEMO PURPOSES (REMOVE when continuing development)
+    '''
     try:
+        # Set a HTTP POST request to the bank's /authorise API endpoint
         response = requests.post(
             f"{_bank_base_url(bank_code)}/authorise",
             json=payload,
@@ -164,6 +172,7 @@ def request_authorisation(
             "The bank response failed integrity verification and was not accepted.",
             decision=decision,
             decline_reason=body.get("decline_reason"),
+            authorisation_id=body.get("authorisation_id"),
             signature_valid=False,
         )
 
@@ -172,8 +181,13 @@ def request_authorisation(
         body.get("message", ""),
         decision=decision,
         decline_reason=body.get("decline_reason"),
+        authorisation_id=body.get("authorisation_id"),
         signature_valid=True,
     )
+    '''
+
+    return BankResponse(True, "Payment approved.", decision="approved", signature_valid=True)  # Mock return true (Comment out for real transaction)
+    
 
 
 def check_authorisation(
@@ -221,6 +235,7 @@ def check_authorisation(
             "The bank response failed integrity verification and was not accepted.",
             decision=decision,
             decline_reason=body.get("decline_reason"),
+            authorisation_id=body.get("authorisation_id"),
             signature_valid=False,
         )
 
@@ -229,5 +244,6 @@ def check_authorisation(
         "Authorisation retrieved.",
         decision=decision,
         decline_reason=body.get("decline_reason"),
+        authorisation_id=body.get("authorisation_id"),
         signature_valid=True,
     )

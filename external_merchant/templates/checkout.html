@@ -1,210 +1,40 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Checkout</title>
-    <style>
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-            font-family: Arial, sans-serif;
-        }
-        body {
-            max-width: 760px;
-            margin: 40px auto;
-            padding: 0 20px;
-            background-color: #f7f9fa;
-            color: #222;
-        }
-        .box {
-            background: white;
-            padding: 30px;
-            border-radius: 12px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.08);
-        }
-        h1 {
-            margin-bottom: 24px;
-            text-align: center;
-        }
-        h2 {
-            margin: 28px 0 16px;
-            font-size: 19px;
-        }
-        .item {
-            display: flex;
-            justify-content: space-between;
-            gap: 20px;
-            padding: 12px 0;
-            color: #444;
-            border-bottom: 1px solid #eee;
-        }
-        .total {
-            margin-top: 20px;
-            padding-top: 16px;
-            font-size: 22px;
-            font-weight: bold;
-            color: #d03b3b;
-        }
-        .field {
-            margin-bottom: 16px;
-        }
-        .field-row {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 14px;
-        }
-        label {
-            display: block;
-            margin-bottom: 6px;
-            color: #374151;
-            font-weight: 600;
-        }
-        input {
-            width: 100%;
-            padding: 11px 12px;
-            border: 1px solid #d1d5db;
-            border-radius: 7px;
-            font-size: 16px;
-        }
-        input:focus {
-            outline: 2px solid #bfdbfe;
-            border-color: #2563eb;
-        }
-        button {
-            width: 100%;
-            padding: 12px;
-            border: none;
-            border-radius: 8px;
-            color: white;
-            font-size: 16px;
-            font-weight: 600;
-            cursor: pointer;
-        }
-        .card-button {
-            background-color: #2563eb;
-        }
-        .card-button:hover {
-            background-color: #1d4ed8;
-        }
-        .veloragate-button {
-            background-color: #111827;
-        }
-        .veloragate-button:hover {
-            background-color: #374151;
-        }
-        .divider {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            margin: 26px 0;
-            color: #6b7280;
-        }
-        .divider::before,
-        .divider::after {
-            content: "";
-            height: 1px;
-            flex: 1;
-            background: #d1d5db;
-        }
-        .notice,
-        .flash {
-            padding: 12px 14px;
-            border-radius: 7px;
-            margin-bottom: 18px;
-        }
-        .notice {
-            background: #fff7ed;
-            color: #9a3412;
-            font-size: 14px;
-        }
-        .flash {
-            background: #dcfce7;
-            color: #166534;
-        }
-        .flash.error {
-            background: #fee2e2;
-            color: #991b1b;
-        }
-        .back-link {
-            display: inline-block;
-            margin-bottom: 18px;
-            color: #2563eb;
-            text-decoration: none;
-        }
-        @media (max-width: 520px) {
-            .field-row {
-                grid-template-columns: 1fr;
-            }
-        }
-    </style>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Checkout — Demo Store</title>
+  <style>
+    :root { font-family: Inter, Arial, sans-serif; color: #172033; background: #f3f6fb; } * { box-sizing: border-box; }
+    body { max-width: 820px; margin: 40px auto; padding: 0 20px; } .back { display: inline-block; margin-bottom: 18px; color: #155ed1; }
+    .box { background: #fff; padding: 34px; border-radius: 18px; box-shadow: 0 18px 50px rgba(30, 53, 87, .14); } h1 { margin: 0; font-size: 1.8rem; } .muted { color: #5d6c82; }
+    .item, .total { display: flex; justify-content: space-between; gap: 20px; padding: 14px 0; border-bottom: 1px solid #e5ebf3; } .total { margin-bottom: 22px; border: 0; font-size: 1.2rem; font-weight: 800; }
+    .methods { display: grid; gap: 12px; margin: 16px 0; } .method { display: flex; align-items: center; gap: 14px; padding: 17px; border: 1px solid #dbe4f0; border-radius: 12px; background: #fff; } .method.disabled { opacity: .58; background: #f8faff; }
+    .method-icon { display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 42px; border-radius: 10px; background: #edf2ff; color: #315bdf; font-size: .75rem; font-weight: 800; } .method-copy { flex: 1; } .method-copy strong, .method-copy span { display: block; } .method-copy span { margin-top: 3px; color: #607086; font-size: .9rem; }
+    .tag { padding: 5px 8px; border-radius: 999px; color: #5e6e84; background: #edf1f6; font-size: .75rem; font-weight: 750; } .notice { margin: 20px 0; padding: 13px 15px; border-radius: 10px; color: #174c86; background: #eef6ff; line-height: 1.45; }
+    button { width: 100%; border: 0; border-radius: 9px; padding: 14px 18px; background: #155ed1; color: #fff; font: inherit; font-weight: 800; cursor: pointer; } button:hover { background: #104da9; } .flash { padding: 12px 14px; border-radius: 9px; margin: 16px 0; } .flash.error { color: #982d2d; background: #ffeded; }
+    @media (max-width: 500px) { .box { padding: 25px; } .item, .total { display: block; } .item span:last-child, .total span:last-child { display: block; margin-top: 4px; } }
+  </style>
 </head>
 <body>
-<a class="back-link" href="{{ url_for('index') }}">← Back to shop</a>
-<div class="box">
-    <h1>Checkout</h1>
+  <a class="back" href="{{ url_for('index') }}">← Back to shop</a>
+  <main class="box">
+    <h1>Checkout</h1><p class="muted">Choose how you would like to pay.</p>
+    {% for category, message in get_flashed_messages(with_categories=true) %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}
+    {% for item in cart %}<div class="item"><span>{{ item.name }}</span><span>SGD {{ item.price }}</span></div>{% endfor %}
+    <div class="total"><span>Total</span><span>SGD {{ total }}</span></div>
 
-    {% for category, message in get_flashed_messages(with_categories=true) %}
-        <div class="flash {{ category }}">{{ message }}</div>
-    {% endfor %}
-
-    {% for item in cart %}
-        <div class="item">
-            <span>{{ item.name }}</span>
-            <span>SGD {{ item.price }}</span>
-        </div>
-    {% endfor %}
-
-    <div class="total">Total: SGD {{ total }}</div>
-
-    <h2>Pay by card</h2>
-    <div class="notice">
-        Test checkout only. Use 4242 4242 4242 4242, a future expiry date,
-        and any three-digit security code. Never enter a real card.
-    </div>
-
-    <form method="POST" action="{{ url_for('process_card_payment') }}">
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-
-        <div class="field">
-            <label for="cardholder_name">Name on card</label>
-            <input id="cardholder_name" name="cardholder_name" type="text"
-                   autocomplete="cc-name" required>
-        </div>
-
-        <div class="field">
-            <label for="card_number">Card number</label>
-            <input id="card_number" name="card_number" type="text"
-                   inputmode="numeric" autocomplete="cc-number"
-                   placeholder="4242 4242 4242 4242" required>
-        </div>
-
-        <div class="field-row">
-            <div class="field">
-                <label for="expiry">Expiry (MM/YY)</label>
-                <input id="expiry" name="expiry" type="text"
-                       inputmode="numeric" autocomplete="cc-exp"
-                       placeholder="12/30" required>
-            </div>
-            <div class="field">
-                <label for="security_code">Security code</label>
-                <input id="security_code" name="security_code" type="password"
-                       inputmode="numeric" autocomplete="cc-csc"
-                       maxlength="4" required>
-            </div>
-        </div>
-
-        <button class="card-button" type="submit">Pay SGD {{ total }} by Card</button>
-    </form>
+    <section aria-label="Payment methods"><h2>Payment methods</h2><div class="methods">
+      <div class="method disabled"><span class="method-icon">CARD</span><span class="method-copy"><strong>Credit or debit card</strong><span>Merchant card checkout is not enabled in this secure demo.</span></span><span class="tag">Unavailable</span></div>
+      <div class="method disabled"><span class="method-icon">BANK</span><span class="method-copy"><strong>Bank transfer</strong><span>Alternative merchant payment method preview.</span></span><span class="tag">Unavailable</span></div>
+      <div class="method"><span class="method-icon">VG</span><span class="method-copy"><strong>Pay with VeloraGate</strong><span>Sign in and use a saved VeloraGate payment method.</span></span><span class="tag">Secure redirect</span></div>
+    </div></section>
 
     {% if veloragate_enabled %}
-        <div class="divider">or</div>
-        <form method="POST" action="{{ url_for('process_veloragate_payment') }}">
-            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-            <button class="veloragate-button" type="submit">Pay with VeloraGate</button>
-        </form>
+      <div class="notice">VeloraGate processes payment in its own hosted portal. This store never receives, validates, or stores card details.</div>
+      <form method="post" action="{{ url_for('process_veloragate_payment') }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button type="submit">Continue with VeloraGate</button></form>
+    {% else %}
+      <div class="notice">VeloraGate is not configured for this demo merchant.</div>
     {% endif %}
-</div>
+  </main>
 </body>
 </html>

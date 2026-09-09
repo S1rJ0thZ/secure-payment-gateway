@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Secure checkout — VeloraGate</title>
+  <style>
+    :root { color-scheme: light; font-family: Inter, Arial, sans-serif; color: #172033; background: #f3f6fb; }
+    * { box-sizing: border-box; } body { margin: 0; padding: 32px 16px; }
+    main { max-width: 720px; margin: auto; background: #fff; border-radius: 18px; padding: 34px; box-shadow: 0 18px 50px rgba(30, 53, 87, .14); }
+    h1 { margin: 0 0 8px; font-size: 1.8rem; } h2 { font-size: 1.05rem; margin: 26px 0 6px; } .muted { margin: 0; color: #5d6c82; }
+    .summary { margin: 26px 0; padding: 18px; border: 1px solid #dde5f0; border-radius: 12px; } .summary div { display: flex; justify-content: space-between; gap: 20px; padding: 6px 0; } .total { font-size: 1.2rem; font-weight: 800; }
+    .flash, .notice, .empty { margin: 16px 0; padding: 13px 15px; border-radius: 10px; line-height: 1.45; } .flash-error { color: #992c2c; background: #ffeded; } .notice { color: #174c86; background: #eef6ff; }
+    .cards { display: grid; gap: 12px; margin-top: 15px; } .card-option { display: flex; align-items: center; gap: 14px; padding: 16px; border: 1px solid #d6e0ee; border-radius: 12px; cursor: pointer; transition: border-color .15s, background .15s; } .card-option:hover { border-color: #4c74ee; background: #f8faff; }
+    .card-option input { accent-color: #155ed1; width: 18px; height: 18px; } .card-brand { display: grid; place-items: center; width: 44px; height: 32px; border-radius: 7px; background: #edf2ff; color: #355fe6; font-size: .75rem; font-weight: 800; text-transform: uppercase; }
+    .card-copy { display: grid; gap: 3px; flex: 1; } .card-copy strong { font-size: .98rem; } .card-copy span { color: #617087; font-size: .9rem; }.empty { text-align: center; border: 1px dashed #b9c8da; background: #f8faff; color: #586980; }
+    .button, a.button { display: inline-block; border: 0; border-radius: 9px; padding: 13px 18px; background: #155ed1; color: #fff; font: inherit; font-weight: 750; text-decoration: none; cursor: pointer; } .button.full { width: 100%; margin-top: 22px; } .button:hover, a.button:hover { background: #104da9; }
+    .security { border-top: 1px solid #e4eaf2; margin-top: 25px; padding-top: 16px; color: #5d6c82; font-size: .9rem; line-height: 1.45; }
+    @media (max-width: 500px) { main { padding: 24px; } .summary div { display: block; } .summary strong { display: block; margin-top: 4px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Complete your secure payment</h1>
+    <p class="muted">Choose a saved payment method. Your merchant never receives your card details.</p>
+
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+      <div class="flash flash-{{ category }}" role="alert">{{ message }}</div>
+    {% endfor %}
+
+    <section class="summary" aria-label="Payment summary">
+      <div><span>Order</span><strong>{{ transaction.order_reference }}</strong></div>
+      <div class="total"><span>Total</span><strong>{{ transaction.currency }} {{ '%.2f'|format(transaction.amount) }}</strong></div>
+    </section>
+
+    <h2>Pay with</h2>
+    {% if vault_cards %}
+      <p class="muted">Your saved payment methods are shown with masked card details only.</p>
+      <form method="post" action="{{ url_for('payment.confirm_payment_intent', transaction_ref=transaction.transaction_ref) }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="cards">
+          {% for card in vault_cards %}
+            <label class="card-option" for="card-{{ loop.index }}">
+              <input id="card-{{ loop.index }}" name="vault_token_id" type="radio" value="{{ card.token_id }}" {% if loop.first %}checked{% endif %}>
+              <span class="card-brand">{{ card.card_network }}</span>
+              <span class="card-copy"><strong>{{ card.card_network|title }} ending in {{ card.last_four_digits }}</strong><span>Expires {{ '%02d'|format(card.exp_month) }}/{{ card.exp_year }}</span></span>
+            </label>
+          {% endfor %}
+        </div>
+        <button class="button full" type="submit">Pay {{ transaction.currency }} {{ '%.2f'|format(transaction.amount) }}</button>
+      </form>
+    {% else %}
+      <section class="empty">
+        <strong>No saved payment methods</strong>
+        <p>Add a test card to your VeloraGate wallet before completing this payment.</p>
+        <a class="button" href="{{ url_for('customer.portal', screen='payment-methods', return_to=url_for('payment.checkout', transaction_ref=transaction.transaction_ref)) }}">Add a test card</a>
+      </section>
+    {% endif %}
+
+    <p class="security">VeloraGate resolves the selected token on the server, verifies it belongs to your account, and sends the card number only to the simulated issuer for this demonstration. Security codes are never stored.</p>
+  </main>
+</body>
+</html>

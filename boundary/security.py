@@ -26,6 +26,13 @@ def validate_csrf() -> None:
     if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
         return
 
+    # Merchant-to-gateway requests are authenticated with a client ID and secret,
+    # not a browser session.  They therefore cannot carry a session CSRF token.
+    # Keep this exception deliberately narrow: the hosted checkout confirmation is
+    # a browser form and remains CSRF protected.
+    if request.endpoint == "payment.create_payment_intent":
+        return
+
     expected = session.get(_CSRF_SESSION_KEY)
     supplied = request.form.get("_csrf_token") or request.headers.get("X-CSRF-Token")
     if not expected or not supplied or not hmac.compare_digest(expected, supplied):

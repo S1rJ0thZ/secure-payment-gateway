@@ -1,8 +1,17 @@
+from urllib.parse import urlparse
+
 from flask import Blueprint, flash, redirect, render_template, request, session, url_for
+from sqlalchemy.exc import SQLAlchemyError
 
 from boundary.login_boundary import begin_email_verification, role_required
 from boundary.security import client_ip_address
 from control.account_control import change_password, update_customer_profile
+from control.payment_control import (
+    disable_vault_card,
+    list_active_vault_cards,
+    validate_card_payload,
+    vault_card,
+)
 from control.registration_control import register_customer
 from database import db
 from entity.customer import Customer
@@ -10,6 +19,16 @@ from entity.user import User
 
 
 customer_blueprint = Blueprint("customer", __name__)
+
+
+def _safe_local_return_path(value: str | None) -> str | None:
+    """Allow payment-method setup to return only to an internal checkout URL."""
+    if not value:
+        return None
+    parsed = urlparse(value)
+    if parsed.scheme or parsed.netloc or not value.startswith("/") or value.startswith("//"):
+        return None
+    return value
 
 
 @customer_blueprint.route("/register/customer", methods=["GET", "POST"])
@@ -50,6 +69,13 @@ def portal():
     first_name = name_parts[0] if name_parts else "Customer"
     initials = "".join(part[0].upper() for part in name_parts[:2]) or "CU"
 
+    requested_screen = request.args.get("screen")
+    initial_screen = (
+        requested_screen
+        if requested_screen in {"dashboard", "profile", "payment-methods"}
+        else "dashboard"
+    )
+
     return render_template(
         "customer.html",
         user=user,
@@ -58,7 +84,9 @@ def portal():
         initials=initials,
         customer_id=f"CUS-{user.user_id:06d}",
         created_date=user.created_at.strftime("%d %b %Y") if user.created_at else "—",
-        initial_screen="profile" if request.args.get("screen") == "profile" else "dashboard",
+        initial_screen=initial_screen,
+        vault_cards=list_active_vault_cards(user.user_id),
+        payment_methods_return_to=_safe_local_return_path(request.args.get("return_to")),
         initial_modal=(
             "change-password-modal"
             if request.args.get("modal") == "change-password-modal"
@@ -79,6 +107,58 @@ def update_profile():
     )
     flash(result.message, "success" if result.success else "error")
     return redirect(url_for("customer.portal", screen="profile"))
+
+
+@customer_blueprint.post("/customer/payment-methods")
+@role_required("customer")
+def add_payment_method():
+    """Vault a test card from the gateway-owned customer portal only."""
+    return_to = _safe_local_return_path(request.form.get("return_to"))
+
+    # Validate card payload
+    valid, message, card = validate_card_payload(
+        card_number=request.form.get("card_number"),
+        exp_month=request.form.get("exp_month"),
+        exp_year=request.form.get("exp_year"),
+        cvc=request.form.get("cvc"),
+    )
+    if not valid or card is None:
+        flash(message, "error")
+        return redirect(
+            return_to
+            or url_for("customer.portal", screen="payment-methods")
+        )
+
+    # Encrypt and store card in secure vault
+    try:
+        vault_card(
+            customer_id=session["user_id"],
+            pan=str(card["pan"]),
+            exp_month=int(card["month"]),
+            exp_year=int(card["year"]),
+        )
+        db.session.commit()
+    except (RuntimeError, SQLAlchemyError):
+        db.session.rollback()
+        flash("Your test card could not be saved. Please try again.", "error")
+        return redirect(
+            return_to
+            or url_for("customer.portal", screen="payment-methods")
+        )
+
+    flash("Test card saved. Its security code was not retained.", "success")
+    return redirect(return_to or url_for("customer.portal", screen="payment-methods"))
+
+
+@customer_blueprint.post("/customer/payment-methods/<token_id>/disable")
+@role_required("customer")
+def disable_payment_method(token_id: str):
+    return_to = _safe_local_return_path(request.form.get("return_to"))
+    if disable_vault_card(customer_id=session["user_id"], token_id=token_id):
+        flash("Saved payment method removed.", "success")
+    else:
+        flash("That payment method could not be removed.", "error")
+    return redirect(return_to or url_for("customer.portal", screen="payment-methods"))
 
 
 @customer_blueprint.post("/customer/password")
