@@ -17,7 +17,6 @@
 <nav class="sidebar-nav">
 <button class="nav-item active" data-screen-target="dashboard"><i data-lucide="layout-dashboard"></i> Dashboard</button>
 
-<button class="nav-item" data-screen-target="payment"><i data-lucide="credit-card"></i> Make Payment </button>
 
 <button class="nav-item" data-screen-target="payment-methods"><i data-lucide="wallet-cards"></i> Manage Payment Methods </button>
 
@@ -46,7 +45,7 @@
 <section class="screen active" data-screen="dashboard" data-title="Customer Dashboard">
 <div class="page-header">
 <div><div class="breadcrumb"><span>Customer</span><i data-lucide="chevron-right"></i><span>Overview</span></div><h1><span id="customer-greeting">Welcome</span>, {{ first_name }}.</h1><p>Here is an overview of your recent payment activity and account protection status.</p></div>
-<div class="page-actions"><button class="btn btn-primary" data-action="switchScreen" data-target="payment"><i data-lucide="credit-card"></i> Make Payment </button></div>
+
 </div>
 <div class="metrics-grid">
 <article class="metric-card reveal-metric"><div class="metric-top"><span>Total Payments</span><span class="metric-icon"><i data-lucide="wallet-cards"></i></span></div><div class="metric-value" data-count="0">0</div><div class="metric-foot">No payment activity yet</div></article>
@@ -70,41 +69,6 @@
 <div class="panel-header"><div><h2>Recent Transactions</h2><p>Your latest merchant payments</p></div><button class="btn btn-secondary btn-sm" data-action="switchScreen" data-target="history">View all </button></div>
 <div class="table-wrap"><table class="data-table"><thead><tr><th>Reference</th><th>Merchant</th><th>Date</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead><tbody><tr><td class="empty-table-cell" colspan="6">No records available yet.</td></tr></tbody></table></div>
 </article>
-</section>
-<!-- CUSTOMER PAYMENT -->
-<section class="screen" data-screen="payment" data-title="Make Payment">
-<div class="page-header"><div><div class="breadcrumb"><span>Customer</span><i data-lucide="chevron-right"></i><span>Hosted Checkout</span></div><h1>Complete your secure payment</h1><p>Review the merchant request, choose a simulated payment method and preview the authorization experience.</p></div><div class="page-actions"><button class="btn btn-secondary" data-action="toast" data-message="Payment cancellation preview opened.">Cancel Payment</button></div></div>
-<div id="checkout-state">
-<div class="payment-layout">
-<section class="panel checkout-panel reveal-left">
-<div class="merchant-header"><div class="merchant-id"><div class="merchant-logo">AE</div><div><h2>—</h2><p>Verified merchant · Order —</p></div></div><div class="amount-display"><strong>SGD 0.00</strong><span>Payment reference —</span></div></div>
-<div class="order-details"><div class="detail-tile"><span>Description</span><strong>Wireless Mechanical Keyboard</strong></div><div class="detail-tile"><span>Order Reference</span><strong>—</strong></div><div class="detail-tile"><span>Gateway Reference</span><strong>—</strong></div></div>
-<h2 style="font-size:17px;margin:24px 0 6px">Choose how you want to pay </h2><p class="muted small" style="margin:0 0 14px">The banks and provider below are simulated for testing and demonstration.</p>
-<div class="payment-methods reveal-stagger" data-stagger="0.08">
-<button class="payment-method selected" data-payment-method=""><span class="method-logo">A</span><span><strong>Simulated Bank A</strong><span>Secure account authorization</span></span><span class="method-check"><i data-lucide="check"></i></span></button>
-<button class="payment-method" data-payment-method=""><span class="method-logo">B</span><span><strong>Simulated Bank B</strong><span>Standard payment authorization</span></span><span class="method-check"><i data-lucide="check"></i></span></button>
-<button class="payment-method" data-payment-method=""><span class="method-logo">C</span><span><strong>Simulated Bank C</strong><span>Alternative simulated bank route</span></span><span class="method-check"><i data-lucide="check"></i></span></button>
-<button class="payment-method" data-payment-method=""><span class="method-logo">DP</span><span><strong>Demo Payment Provider</strong><span>Non-bank simulated payment option</span></span><span class="method-check"><i data-lucide="check"></i></span></button>
-</div>
-<div class="flex-between" style="margin-top:22px"><div class="checkbox-row"><input checked="" type="checkbox"/> Demo high-risk scenario</div><button class="btn btn-primary" data-action="previewOtp">Continue  / Confirm Payment </button></div>
-</section>
-<aside class="panel order-summary reveal-right">
-<h2 style="margin:0;font-size:16px">Order Summary</h2>
-<div class="summary-list"><div class="summary-row"><span>Merchant</span><strong>—</strong></div><div class="summary-row"><span>Subtotal</span><strong>SGD 0.00</strong></div><div class="summary-row"><span>Processing fee</span><strong>SGD 0.00</strong></div><div class="summary-row total"><span>Total</span><strong>SGD 0.00</strong></div></div>
-<button class="btn btn-primary" data-action="previewOtp" style="width:100%">Confirm Payment </button>
-<div class="secure-note"><i data-lucide="shield-check"></i><span>Protected by encrypted communication, fraud assessment and integrity checks.</span></div>
-</aside>
-</div>
-</div>
-<div class="hidden" id="otp-preview-state">
-<section class="panel otp-preview">
-<div class="otp-art"><i data-lucide="shield-check"></i></div>
-<div class="otp-content"><span class="status-badge status-flagged" style="width:max-content;margin-bottom:16px">High-risk verification</span><h2>Additional verification required</h2><p>VeloraGate requires additional verification before authorizing this payment. A six-digit OTP will be delivered using the configured verification channel when the backend is connected.</p><div aria-label="One-time password" class="otp-boxes"><input aria-label="OTP digit 1" class="otp-box" maxlength="1"/><input aria-label="OTP digit 2" class="otp-box" maxlength="1"/><input aria-label="OTP digit 3" class="otp-box" maxlength="1"/><input aria-label="OTP digit 4" class="otp-box" maxlength="1"/><input aria-label="OTP digit 5" class="otp-box" maxlength="1"/><input aria-label="OTP digit 6" class="otp-box" maxlength="1"/></div><p class="small muted">OTP delivery and resend timing will be provided by the Flask backend.</p><div class="flex" style="gap:10px;margin-top:16px"><button class="btn btn-primary" data-action="previewSuccess">Verify OTP </button><button class="btn btn-secondary" data-action="toast" data-message="OTP resend requires the Flask backend.">Resend Code</button><button class="btn btn-ghost" data-action="previewCheckout">Cancel</button></div></div>
-</section>
-</div>
-<div class="hidden" id="success-preview-state">
-<section class="panel success-card"><div class="success-inner"><div class="success-icon"><i data-lucide="check" style="width:44px;height:44px"></i></div><h2>Payment successful</h2><p class="muted">Your payment to — was authorized through Simulated Bank A.</p><div class="success-amount">SGD 0.00</div><div class="success-details"><div class="detail-list"><div class="detail-row"><span>Payment Reference</span><strong>—</strong></div><div class="detail-row"><span>Merchant</span><strong>—</strong></div><div class="detail-row"><span>Payment Method</span><strong>Simulated Bank A</strong></div><div class="detail-row"><span>Timestamp</span><strong>—</strong></div></div></div><div class="flex" style="justify-content:center;gap:10px"><button class="btn btn-secondary" data-action="drawer" data-drawer="customer-transaction-drawer">View Transaction </button><button class="btn btn-primary" data-action="switchScreen" data-target="dashboard">Return to Dashboard</button></div></div></section>
-</div>
 </section>
 <!-- HISTORY -->
 <section class="screen" data-screen="history" data-title="Transaction History">
