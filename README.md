@@ -31,6 +31,19 @@ DATABASE_URL=sqlite:///veloragate.db
 
 The application will no longer apply MySQL-specific TLS connection arguments to non-MySQL `DATABASE_URL` values.
 
+
+## Simulated banks
+
+The three simulated bank databases are provisioned from one root SQL file: `setup_simulated_banks.sql`. That script drops and recreates `simulated_bank_a`, `simulated_bank_b` and `simulated_bank_c`, creates all four bank tables in each schema, and inserts the demo bank/customer/account data. No Python seed scripts are required.
+
+Demo bank API credentials are:
+
+- Bank A: `BANKA` / `banka-demo-key` / port `5001`
+- Bank B: `BANKB` / `bankb-demo-key` / port `5002`
+- Bank C: `BANKC` / `bankc-demo-key` / port `5003`
+
+After running `setup_simulated_banks.sql` in MySQL Workbench, start each service in a separate terminal with `python app.py` from its bank folder. The `.env` files point each service to its own Aiven schema.
+
 ## Structure
 
 - `app.py` — application factory, session settings and Blueprint registration

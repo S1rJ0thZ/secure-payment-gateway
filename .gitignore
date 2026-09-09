@@ -5,3 +5,4 @@ __pycache__/
 venv/
 instance/
 .DS_Store
+simulated_bank/env.txt

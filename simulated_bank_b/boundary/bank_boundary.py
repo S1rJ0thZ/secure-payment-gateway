@@ -1,0 +1,106 @@
+"""HTTP boundary for the simulated bank authorisation API.
+
+These routes are machine facing rather than browser facing, so they accept and
+return JSON and authenticate with a bank code and API key instead of a session
+cookie.
+"""
+
+from flask import Blueprint, jsonify, request
+
+from control.bank_control import (
+    authenticate_bank,
+    authorise_payment,
+    lookup_authorisation,
+)
+
+
+bank_blueprint = Blueprint("bank", __name__, url_prefix="/api/bank")
+
+
+def _unauthorised():
+    return jsonify({"error": "invalid_credentials", "message": "Bank credentials are not valid."}), 401
+
+
+def _authenticated_bank():
+    """Resolve the calling bank from request headers."""
+    return authenticate_bank(
+        request.headers.get("X-Bank-Code", ""),
+        request.headers.get("X-Bank-Api-Key", ""),
+    )
+
+
+@bank_blueprint.post("/authorise")
+def authorise():
+    """Authorise a payment against a simulated bank account."""
+    bank = _authenticated_bank()
+    if bank is None:
+        return _unauthorised()
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return (
+            jsonify({"error": "invalid_payload", "message": "A JSON request body is required."}),
+            400,
+        )
+
+    result = authorise_payment(
+        bank=bank,
+        account_number=payload.get("account_number", ""),
+        transaction_ref=payload.get("transaction_ref", ""),
+        idempotency_key=payload.get("idempotency_key", ""),
+        raw_amount=payload.get("amount"),
+        currency=payload.get("currency", "SGD"),
+    )
+
+    if not result.success:
+        return jsonify({"error": "invalid_request", "message": result.message}), 400
+
+    return jsonify(
+        {
+            "decision": result.decision,
+            "decline_reason": result.decline_reason,
+            "authorisation_id": result.authorisation_id,
+            "transaction_ref": payload.get("transaction_ref", "").strip(),
+            "signature": result.signature,
+            "message": result.message,
+        }
+    )
+
+
+@bank_blueprint.get("/authorisation/<transaction_ref>")
+def authorisation_status(transaction_ref: str):
+    """Return the recorded authorisation decision for a transaction."""
+    bank = _authenticated_bank()
+    if bank is None:
+        return _unauthorised()
+
+    record = lookup_authorisation(transaction_ref)
+    if record is None or record.bank_id != bank.bank_id:
+        return (
+            jsonify(
+                {
+                    "error": "not_found",
+                    "message": "No authorisation was found for that transaction reference.",
+                }
+            ),
+            404,
+        )
+
+    return jsonify(
+        {
+            "decision": record.decision,
+            "decline_reason": record.decline_reason,
+            "authorisation_id": record.authorisation_id,
+            "transaction_ref": record.transaction_ref,
+            "amount": str(record.amount),
+            "currency": record.currency,
+            "signature": record.signature,
+            "created_at": record.created_at.isoformat() if record.created_at else None,
+        }
+    )
+
+
+@bank_blueprint.get("/health")
+def health():
+    """Lightweight readiness check used during integration testing."""
+    return jsonify({"status": "ok", "service": "simulated-bank-b", "bank_code": "BANKB"})

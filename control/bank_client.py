@@ -66,14 +66,41 @@ def verify_signature(
     return hmac.compare_digest(expected, signature)
 
 
-def _bank_base_url() -> str:
-    return os.getenv("BANK_API_URL", "http://127.0.0.1:5001/api/bank").rstrip("/")
+_BANK_DEFAULTS = {
+    "BANKA": ("BANK_A", "http://127.0.0.1:5001/api/bank"),
+    "BANKB": ("BANK_B", "http://127.0.0.1:5002/api/bank"),
+    "BANKC": ("BANK_C", "http://127.0.0.1:5003/api/bank"),
+}
+
+
+def _normalise_bank_code(bank_code: str | None) -> str:
+    """Resolve the target bank while retaining the old BANK_CODE fallback."""
+    return (bank_code or os.getenv("BANK_CODE", "BANKA")).strip().upper()
+
+
+def _bank_base_url(bank_code: str | None = None) -> str:
+    """Return the API endpoint for Bank A, B or C."""
+    code = _normalise_bank_code(bank_code)
+    env_prefix, default_url = _BANK_DEFAULTS.get(
+        code, ("BANK_A", "http://127.0.0.1:5001/api/bank")
+    )
+
+    # BANK_API_URL is retained as a legacy fallback for existing setups.
+    url = os.getenv(f"{env_prefix}_API_URL") or os.getenv("BANK_API_URL") or default_url
+    return url.rstrip("/")
 
 
 def _credentials(bank_code: str | None, api_key: str | None) -> dict:
+    code = _normalise_bank_code(bank_code)
+    env_prefix, _ = _BANK_DEFAULTS.get(code, ("BANK_A", ""))
+    resolved_key = (
+        api_key
+        or os.getenv(f"{env_prefix}_API_KEY")
+        or os.getenv("BANK_API_KEY", "")  # legacy fallback
+    )
     return {
-        "X-Bank-Code": bank_code or os.getenv("BANK_CODE", ""),
-        "X-Bank-Api-Key": api_key or os.getenv("BANK_API_KEY", ""),
+        "X-Bank-Code": code,
+        "X-Bank-Api-Key": resolved_key,
     }
 
 
@@ -108,7 +135,7 @@ def request_authorisation(
     try:
         # Set a HTTP POST request to the bank's /authorise API endpoint
         response = requests.post(
-            f"{_bank_base_url()}/authorise",
+            f"{_bank_base_url(bank_code)}/authorise",
             json=payload,
             headers=headers,
             timeout=_DEFAULT_TIMEOUT,
@@ -176,7 +203,7 @@ def check_authorisation(
     """
     try:
         response = requests.get(
-            f"{_bank_base_url()}/authorisation/{transaction_ref}",
+            f"{_bank_base_url(bank_code)}/authorisation/{transaction_ref}",
             headers=_credentials(bank_code, api_key),
             timeout=_DEFAULT_TIMEOUT,
         )
