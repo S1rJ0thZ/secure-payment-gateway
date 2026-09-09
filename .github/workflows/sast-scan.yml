@@ -27,6 +27,6 @@ jobs:
     
     - name: Execute SAST Analysis
       run: |
-        bandit -r . -ll -iii -x ./tests,./venv
+        bandit -r . -ll -iii -x ./.venv,./veloragate/test
 
 

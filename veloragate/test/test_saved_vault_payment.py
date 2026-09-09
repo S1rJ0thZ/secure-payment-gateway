@@ -105,7 +105,14 @@ def main() -> None:
         }
         created = client.post(
             "/api/v1/payment-intents",
-            json={"order_reference": "ORDER-VAULT-1", "amount": "39.90", "currency": "SGD"},
+            json={
+                "order_reference": "ORDER-VAULT-1",
+                "amount": "39.90",
+                "currency": "SGD",
+                # Cover callbacks saved before the merchant fixed its encoded
+                # placeholder generation.
+                "return_url": "http://127.0.0.1:8000/payment-return/%7Btransaction_ref%7D",
+            },
             headers=headers,
         )
         assert created.status_code == 201, created.get_data(as_text=True)
@@ -138,6 +145,9 @@ def main() -> None:
                 data={"_csrf_token": csrf, "vault_token_id": card.token_id},
             )
         assert confirmed.status_code == 200, confirmed.get_data(as_text=True)
+        confirmed_html = confirmed.get_data(as_text=True)
+        assert f"http://127.0.0.1:8000/payment-return/{transaction_ref}" in confirmed_html
+        assert "%7Btransaction_ref%7D" not in confirmed_html
         assert db.session.get(Transaction, transaction_ref).status == "approved"
         print("saved vault checkout passed")
 
