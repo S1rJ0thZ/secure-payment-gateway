@@ -15,7 +15,7 @@ from entity.merchant_api_key import MerchantAPIKey
 
 
 DEFAULT_SCOPES = ["payments:create", "payments:read"]
-API_KEY_LIFETIME_DAYS = 365
+API_KEY_LIFETIME_DAYS = 90
 
 
 @dataclass(frozen=True)
@@ -205,3 +205,10 @@ def revoke_credential(
     except SQLAlchemyError:
         db.session.rollback()
         return CredentialResult(False, "API credential revocation is temporarily unavailable.")
+
+
+
+
+# Validate API credentials and return access token
+def validate_credentials() -> bool:
+    return 

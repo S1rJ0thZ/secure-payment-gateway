@@ -138,7 +138,7 @@ def vault_card(
         status="active",
     )
     db.session.add(record)
-    
+
     return record
 
 
@@ -236,6 +236,7 @@ def authorise_card_payment(
         db.session.rollback()
         return PaymentResult(False, "unknown", "The payment could not be started. Please try again.")
 
+    # Request the bank (card issuer) for authorisation
     response: BankResponse = request_authorisation(
         account_number=pan,
         transaction_ref=transaction.transaction_ref,
@@ -244,6 +245,7 @@ def authorise_card_payment(
         currency=transaction.currency,
     )
 
+    # Get transaction record
     transaction = db.session.get(Transaction, transaction.transaction_ref)
     if transaction is None:
         return PaymentResult(False, "unknown", "The payment record could not be found.")

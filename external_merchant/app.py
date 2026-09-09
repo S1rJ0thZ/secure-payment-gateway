@@ -189,7 +189,7 @@ def process_veloragate_payment():
             "results.html", order_id=order_id, total=total, result=result
         ), 502
 
-    # Handle scenario where the transaction is not successful (HTTP response not 200 or 201)
+    # Handle scenario where the transaction creation is not successful (HTTP response not 200 or 201)
     if response.status_code not in {200, 201}:
         gateway_message = str(result.get("message", "The gateway rejected the payment request."))
         app.logger.warning(
