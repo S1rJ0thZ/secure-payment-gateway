@@ -26,7 +26,7 @@ CREATE DATABASE simulated_bank_a
     COLLATE utf8mb4_unicode_ci;
 USE simulated_bank_a;
 
-CREATE TABLE simulated_banks (
+CREATE TABLE simulated_bank_details (
     bank_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
     bank_code VARCHAR(20) NOT NULL,
     bank_name VARCHAR(150) NOT NULL,
@@ -34,7 +34,7 @@ CREATE TABLE simulated_banks (
     status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (bank_id),
-    UNIQUE KEY uq_simulated_banks_code (bank_code)
+    UNIQUE KEY uq_simulated_bank_details_code (bank_code)
 ) ENGINE=InnoDB;
 
 CREATE TABLE simulated_bank_customers (
@@ -52,7 +52,7 @@ CREATE TABLE simulated_bank_customers (
     KEY idx_bank_customer_email (bank_id, email),
     KEY idx_bank_customer_phone (bank_id, phone_number),
     CONSTRAINT fk_bank_customers_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_banks(bank_id)
+        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
         ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
@@ -70,7 +70,7 @@ CREATE TABLE simulated_bank_accounts (
     UNIQUE KEY uq_bank_accounts_number (account_number),
     KEY idx_bank_accounts_customer (customer_id),
     CONSTRAINT fk_bank_accounts_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_banks(bank_id)
+        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
         ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_bank_accounts_customer
         FOREIGN KEY (customer_id) REFERENCES simulated_bank_customers(customer_id)
@@ -93,14 +93,14 @@ CREATE TABLE bank_authorisations (
     UNIQUE KEY uq_bank_auth_idempotency (idempotency_key),
     KEY idx_bank_auth_txn_ref (transaction_ref),
     CONSTRAINT fk_bank_auth_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_banks(bank_id)
+        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
         ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_bank_auth_account
         FOREIGN KEY (account_id) REFERENCES simulated_bank_accounts(account_id)
         ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
-INSERT INTO simulated_banks (bank_code, bank_name, api_key_hash, status)
+INSERT INTO simulated_bank_details (bank_code, bank_name, api_key_hash, status)
 VALUES (
     'BANKA',
     'Simulated Bank A',
@@ -132,7 +132,7 @@ CREATE DATABASE simulated_bank_b
     COLLATE utf8mb4_unicode_ci;
 USE simulated_bank_b;
 
-CREATE TABLE simulated_banks (
+CREATE TABLE simulated_bank_details (
     bank_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
     bank_code VARCHAR(20) NOT NULL,
     bank_name VARCHAR(150) NOT NULL,
@@ -140,7 +140,7 @@ CREATE TABLE simulated_banks (
     status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (bank_id),
-    UNIQUE KEY uq_simulated_banks_code (bank_code)
+    UNIQUE KEY uq_simulated_bank_details_code (bank_code)
 ) ENGINE=InnoDB;
 
 CREATE TABLE simulated_bank_customers (
@@ -158,7 +158,7 @@ CREATE TABLE simulated_bank_customers (
     KEY idx_bank_customer_email (bank_id, email),
     KEY idx_bank_customer_phone (bank_id, phone_number),
     CONSTRAINT fk_bank_customers_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_banks(bank_id)
+        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
         ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
@@ -176,7 +176,7 @@ CREATE TABLE simulated_bank_accounts (
     UNIQUE KEY uq_bank_accounts_number (account_number),
     KEY idx_bank_accounts_customer (customer_id),
     CONSTRAINT fk_bank_accounts_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_banks(bank_id)
+        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
         ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_bank_accounts_customer
         FOREIGN KEY (customer_id) REFERENCES simulated_bank_customers(customer_id)
@@ -199,14 +199,14 @@ CREATE TABLE bank_authorisations (
     UNIQUE KEY uq_bank_auth_idempotency (idempotency_key),
     KEY idx_bank_auth_txn_ref (transaction_ref),
     CONSTRAINT fk_bank_auth_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_banks(bank_id)
+        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
         ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_bank_auth_account
         FOREIGN KEY (account_id) REFERENCES simulated_bank_accounts(account_id)
         ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
-INSERT INTO simulated_banks (bank_code, bank_name, api_key_hash, status)
+INSERT INTO simulated_bank_details (bank_code, bank_name, api_key_hash, status)
 VALUES (
     'BANKB',
     'Simulated Bank B',
@@ -238,7 +238,7 @@ CREATE DATABASE simulated_bank_c
     COLLATE utf8mb4_unicode_ci;
 USE simulated_bank_c;
 
-CREATE TABLE simulated_banks (
+CREATE TABLE simulated_bank_details (
     bank_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
     bank_code VARCHAR(20) NOT NULL,
     bank_name VARCHAR(150) NOT NULL,
@@ -246,7 +246,7 @@ CREATE TABLE simulated_banks (
     status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (bank_id),
-    UNIQUE KEY uq_simulated_banks_code (bank_code)
+    UNIQUE KEY uq_simulated_bank_details_code (bank_code)
 ) ENGINE=InnoDB;
 
 CREATE TABLE simulated_bank_customers (
@@ -264,7 +264,7 @@ CREATE TABLE simulated_bank_customers (
     KEY idx_bank_customer_email (bank_id, email),
     KEY idx_bank_customer_phone (bank_id, phone_number),
     CONSTRAINT fk_bank_customers_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_banks(bank_id)
+        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
         ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
@@ -282,7 +282,7 @@ CREATE TABLE simulated_bank_accounts (
     UNIQUE KEY uq_bank_accounts_number (account_number),
     KEY idx_bank_accounts_customer (customer_id),
     CONSTRAINT fk_bank_accounts_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_banks(bank_id)
+        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
         ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_bank_accounts_customer
         FOREIGN KEY (customer_id) REFERENCES simulated_bank_customers(customer_id)
@@ -305,14 +305,14 @@ CREATE TABLE bank_authorisations (
     UNIQUE KEY uq_bank_auth_idempotency (idempotency_key),
     KEY idx_bank_auth_txn_ref (transaction_ref),
     CONSTRAINT fk_bank_auth_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_banks(bank_id)
+        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
         ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_bank_auth_account
         FOREIGN KEY (account_id) REFERENCES simulated_bank_accounts(account_id)
         ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
-INSERT INTO simulated_banks (bank_code, bank_name, api_key_hash, status)
+INSERT INTO simulated_bank_details (bank_code, bank_name, api_key_hash, status)
 VALUES (
     'BANKC',
     'Simulated Bank C',
