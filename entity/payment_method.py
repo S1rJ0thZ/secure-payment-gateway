@@ -6,6 +6,7 @@ from sqlalchemy.dialects.mysql import INTEGER
 from database import db
 
 
+
 class PaymentMethod(db.Model):
     """A supported, administratively configurable payment route."""
 
@@ -43,3 +44,13 @@ class PaymentMethod(db.Model):
         default=True,
         nullable=False,
     )
+
+
+# Changes:
+# - Add:
+#   * First_four bin
+#   * client_id     (API creds)
+#   * client_secret (API creds)
+#
+# - Rename to 'CardRouting'
+
