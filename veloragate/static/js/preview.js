@@ -1,7 +1,5 @@
 /*
-  VeloraGate shared UI and portal-preview interactions.
-  Customer and merchant registration use the Flask backend; payment, OTP delivery,
-  API authentication, machine-learning and real-bank integrations remain previews.
+  VeloraGate shared UI and portal interactions.
 */
 
 document.documentElement.classList.remove('no-js');
@@ -20,14 +18,12 @@ const VG = {
     this.initSmoothScroll();
     this.initMotion();
     this.initCharts();
-    this.initPaymentMethods();
     this.initTabs();
     this.initPreviewActions();
     this.openInitialModal();
     this.initOtpInputs();
     this.initPasswordStrength();
     this.initFlatpickr();
-    this.initPrism();
     this.updatePageTitleFromActiveScreen();
   },
 
@@ -432,19 +428,6 @@ const VG = {
     this.charts.forEach((chart) => chart.resize());
   },
 
-  initPaymentMethods() {
-    document.querySelectorAll('[data-payment-method]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const group = button.closest('.payment-methods');
-        group?.querySelectorAll('[data-payment-method]').forEach((item) => item.classList.remove('selected'));
-        button.classList.add('selected');
-        if (window.gsap && !this.prefersReduced) {
-          gsap.fromTo(button, { scale: .985 }, { scale: 1, duration: .32, ease: 'power3.out' });
-        }
-      });
-    });
-  },
-
   initTabs() {
     document.querySelectorAll('[data-tab-group]').forEach((group) => {
       group.querySelectorAll('[data-tab]').forEach((tab) => {
@@ -473,15 +456,11 @@ const VG = {
         logout: () => this.confirmLogout(),
         editProfile: () => this.toggleProfileEdit(true),
         cancelProfile: () => this.toggleProfileEdit(false),
-        previewOtp: () => this.switchLocalState('checkout-state', 'otp-preview-state'),
-        previewSuccess: () => this.switchLocalState('otp-preview-state', 'success-preview-state'),
-        previewCheckout: () => this.switchLocalState('success-preview-state', 'checkout-state'),
         generateReport: () => this.showReport(),
         toggleStatus: () => this.toggleStatus(action),
         copy: () => this.copyText(action.dataset.copy || ''),
         toggleFilter: () => this.toggleFilterPanel(action.dataset.target),
         paymentSession: () => this.previewPaymentSession(),
-        integrationTest: () => this.integrationTest(),
         switchScreen: () => document.querySelector(`[data-screen-target="${action.dataset.target}"]`)?.click()
       };
       actions[type]?.();
@@ -561,19 +540,6 @@ const VG = {
     document.querySelectorAll('[data-view-state]').forEach((item) => item.classList.toggle('hidden', editing));
   },
 
-  switchLocalState(fromId, toId) {
-    const from = document.getElementById(fromId);
-    const to = document.getElementById(toId);
-    if (!from || !to) return;
-    const swap = () => {
-      from.classList.add('hidden');
-      to.classList.remove('hidden');
-      if (window.gsap && !this.prefersReduced) gsap.fromTo(to, { y: 24, opacity: 0, scale: .98 }, { y: 0, opacity: 1, scale: 1, duration: .5, ease: 'power3.out' });
-      if (window.ScrollTrigger) ScrollTrigger.refresh();
-    };
-    if (window.gsap && !this.prefersReduced) gsap.to(from, { y: -14, opacity: 0, duration: .2, onComplete: () => { from.style.opacity=''; from.style.transform=''; swap(); } }); else swap();
-  },
-
   showReport() {
     this.toast('Report generation requires backend transaction data.', 'primary');
   },
@@ -613,10 +579,6 @@ const VG = {
     this.toast('Payment-session creation requires the Flask payment endpoint.', 'primary');
   },
 
-  integrationTest() {
-    this.toast('Integration testing requires backend API credentials and endpoints.', 'primary');
-  },
-
   initOtpInputs() {
     document.querySelectorAll('.otp-box').forEach((input, index, list) => {
       input.addEventListener('input', () => {
@@ -640,10 +602,6 @@ const VG = {
     if (!window.flatpickr) return;
     document.querySelectorAll('[data-date]').forEach((input) => flatpickr(input, { dateFormat: 'd M Y', allowInput: true }));
     document.querySelectorAll('[data-date-range]').forEach((input) => flatpickr(input, { mode: 'range', dateFormat: 'd M Y', allowInput: true }));
-  },
-
-  initPrism() {
-    if (window.Prism) Prism.highlightAll();
   }
 };
 
