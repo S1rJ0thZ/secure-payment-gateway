@@ -159,7 +159,7 @@ def process_veloragate_payment():
         "currency": "SGD",
         "return_url": url_for("payment_return", transaction_ref="transaction_ref", _external=True),   # generate an aboslute url (_external=True)
         # Note: The URL saved here translates the curly braces to   %7B = '{'   and     %7D = '}'
-        #   We need to change it such that we only store the payment_return and concat the transaction_ref later
+        #   * We need to change it such that we only store the payment_return and concat the transaction_ref later
     }
     headers = {
         "X-Client-ID": VELORAGATE_CLIENT_ID,
