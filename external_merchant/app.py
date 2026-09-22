@@ -154,14 +154,19 @@ def process_veloragate_payment():
     total = get_cart_total(cart)
 
     # Construct POST request header and body
-    # url_for() percent-encodes braces in path parameters. Build the route with
-    # a URL-safe marker first, then restore the placeholder VeloraGate replaces
-    # with the real transaction reference after checkout.
-    return_url = url_for(
-        "payment_return",
-        transaction_ref="VELORAGATE_TRANSACTION_REF",
-        _external=True,
-    ).replace("VELORAGATE_TRANSACTION_REF", "{transaction_ref}")
+    '''
+    Old fix: Introduces uneccesary complexity (Just removing curly braces is easier)
+        # url_for() percent-encodes braces in path parameters. Build the route with
+        # a URL-safe marker first, then restore the placeholder VeloraGate replaces
+        # with the real transaction reference after checkout.
+        return_url = url_for(
+            "payment_return",
+            transaction_ref="VELORAGATE_TRANSACTION_REF",
+            _external=True,
+        ).replace("VELORAGATE_TRANSACTION_REF", "{transaction_ref}")
+
+    # replace(old_substr, new_substr)   --> Find and replace a substring 
+    '''
 
     payload = {
         "order_reference": order_id,
