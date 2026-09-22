@@ -6,7 +6,9 @@
 # File: email_control.py
 
 import os
-from dotenv import load_dotenv, find_dotenv
+from pathlib import Path
+
+from dotenv import load_dotenv
 import logging
 import random
 import time
@@ -16,9 +18,8 @@ import ssl
 from email.message import EmailMessage
 
 
-# Find and load .env file
-#   find_dotenv()   --> Recursively search parent directories for .env file
-load_dotenv(find_dotenv())
+# Always load VeloraGate's own configuration after the monorepo reorganisation.
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 
 # Configure logger

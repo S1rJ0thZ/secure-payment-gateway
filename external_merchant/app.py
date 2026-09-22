@@ -15,6 +15,7 @@ load_dotenv(Path(__file__).with_name(".env"))
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.getenv("MERCHANT_SECRET_KEY") or secrets.token_hex(32)
+app.config["SESSION_COOKIE_NAME"] = "external_merchant_session"
 
 PAYMENT_GATEWAY_URL = os.getenv(
     "PAYMENT_GATEWAY_URL", "http://127.0.0.1:5000/api/v1/payment-intents"
@@ -146,13 +147,22 @@ def process_veloragate_payment():
     order_id = session.get("veloragate_order_id")
     idempotency_key = session.get("veloragate_idempotency_key")
     if not order_id or not idempotency_key:
-        order_id = f"ORDER-{uuid.uuid7().hex[:8].upper()}"
-        idempotency_key = f"merchant-{uuid.uuid7()}"
+        order_id = f"ORDER-{uuid.uuid4().hex[:8].upper()}"
+        idempotency_key = f"merchant-{uuid.uuid4()}"
         session["veloragate_order_id"] = order_id
         session["veloragate_idempotency_key"] = idempotency_key
     total = get_cart_total(cart)
 
     # Construct POST request header and body
+    # url_for() percent-encodes braces in path parameters. Build the route with
+    # a URL-safe marker first, then restore the placeholder VeloraGate replaces
+    # with the real transaction reference after checkout.
+    return_url = url_for(
+        "payment_return",
+        transaction_ref="VELORAGATE_TRANSACTION_REF",
+        _external=True,
+    ).replace("VELORAGATE_TRANSACTION_REF", "{transaction_ref}")
+
     payload = {
         "order_reference": order_id,
         "amount": str(total),

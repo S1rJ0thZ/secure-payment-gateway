@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 from urllib.parse import quote_plus
 
 from dotenv import load_dotenv
@@ -6,7 +7,7 @@ from flask import Flask
 from flask_sqlalchemy import SQLAlchemy
 
 
-load_dotenv()
+load_dotenv(Path(__file__).with_name(".env"))
 
 db = SQLAlchemy()
 

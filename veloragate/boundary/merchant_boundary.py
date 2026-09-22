@@ -22,7 +22,6 @@ MERCHANT_SCREENS = {
     "transactions",
     "statistics",
     "credentials",
-    "integration",
     "profile",
 }
 
