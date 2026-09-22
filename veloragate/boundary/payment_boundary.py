@@ -1,3 +1,27 @@
+# Payment boundary
+#
+# Note: 
+#   return render_template('template.html')   --> When the resource is on your gateway
+#   return redirect(urlparse(function))   --> When the resource is not on your system
+#
+#
+# Old workflow:
+#   1) Merchant calls /payment-intents      (Creates a new unique transaction)
+#   2) Merchant calls /checkout/transaction_ref     (Returns checkout page which receives customer's input on saved card payment)
+#   3) Send payment details to /payment-intents/transaction_ref/confirm     (Verifies the card details with the bank + returns result page)
+#       * Customer can click 'return to merchant'
+#   4) 'Return to merchant' button sends POST request to Merchant /payment-return/transaction_ref       (Pass control to Merchant to handle payment return)
+#   5) Merchant calls transactions/transaction_ref      (Retreive the transaction information)
+#
+# New workflow:
+#   1) Merchant calls /payment-intents (Handles full payment flow and receives a response on whether the payment is valid
+#       * Creates a new unique transaction
+#       * Child function redirects to checkout page (with other payment methods)
+#       * 
+
+#   2) Checkout page receives the 
+#
+# File name: payment_boundary.py
 """Merchant payment API and gateway-hosted card checkout."""
 
 import uuid
@@ -165,6 +189,7 @@ def create_payment_intent():
 
     try:
         # Check if transaction already exists (Idempotency key prevents duplicate transactions)
+        #   * Only retrieve records with same Idempotency Key
         existing = db.session.scalar(
             select(Transaction).where(
                 Transaction.merchant_id == merchant.user_id,
@@ -172,8 +197,9 @@ def create_payment_intent():
             )
         )
 
+        # If record already exists (idempotency key for a merchant exists)  --> Don't create new transactions
         if existing:
-            # Check for db corruption (Another transaction with the same reference but different details exist) 
+            # Check for db corruption (Another transaction with the same Idempotency Key but different details exist) 
             if (
                 existing.amount != amount
                 or existing.currency != currency
@@ -185,9 +211,10 @@ def create_payment_intent():
             # Return success (Transaction already created)
             return jsonify(_transaction_view(existing)), 200
 
-        # Create new transaction 
+
+        # Create new transaction (Since no prior unique idempotency key)
         transaction = Transaction(
-            transaction_ref=str(uuid.uuid4()),
+            transaction_ref=str(uuid.uuid7()),
             merchant_id=merchant.user_id,
             order_reference=order_reference,
             merchant_return_url=return_url,
@@ -242,6 +269,7 @@ def checkout(transaction_ref: str):
 
     # Validate the user's role and account status
     if user is None or user.role != "customer" or user.account_status != "active":
+        # url_for("blueprint.funcName", kargs**)
         next_path = url_for("payment.checkout", transaction_ref=transaction_ref)    # Set the route to be redirected to after we render the current page
         flash("Log in as a customer to continue to secure checkout.", "info")
 
@@ -307,18 +335,25 @@ def confirm_payment_intent(transaction_ref: str):
         entity_id=transaction_ref,
         ip_address=client_ip_address(),
         metadata={"result": result.status},
-    )
+    )    
+
+    # Render the payment result page
     return render_template("payment_result.html", transaction=result.transaction or transaction, message=result.message), (200 if result.success else 409)
 
 
+# Send merchant payment results
 @payment_blueprint.get("/api/v1/transactions/<transaction_ref>")
 def merchant_transaction_status(transaction_ref: str):
+    # Get merchant record
     merchant = _merchant_from_credentials()
     if merchant is None:
         return _api_error("invalid_credentials", "Merchant API credentials are not valid.", 401)
+
+    # Retreive the transaction record from the transaction reference
     transaction = db.session.get(Transaction, transaction_ref)
     if transaction is None or transaction.merchant_id != merchant.user_id:
         return _api_error("not_found", "The payment transaction was not found.", 404)
+    
     return jsonify(_transaction_view(transaction))
 
 

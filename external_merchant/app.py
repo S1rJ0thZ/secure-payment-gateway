@@ -154,20 +154,27 @@ def process_veloragate_payment():
     total = get_cart_total(cart)
 
     # Construct POST request header and body
-    # url_for() percent-encodes braces in path parameters. Build the route with
-    # a URL-safe marker first, then restore the placeholder VeloraGate replaces
-    # with the real transaction reference after checkout.
-    return_url = url_for(
-        "payment_return",
-        transaction_ref="VELORAGATE_TRANSACTION_REF",
-        _external=True,
-    ).replace("VELORAGATE_TRANSACTION_REF", "{transaction_ref}")
+    '''
+    Old fix: Introduces uneccesary complexity (Just removing curly braces is easier)
+        # url_for() percent-encodes braces in path parameters. Build the route with
+        # a URL-safe marker first, then restore the placeholder VeloraGate replaces
+        # with the real transaction reference after checkout.
+        return_url = url_for(
+            "payment_return",
+            transaction_ref="VELORAGATE_TRANSACTION_REF",
+            _external=True,
+        ).replace("VELORAGATE_TRANSACTION_REF", "{transaction_ref}")
+
+    # replace(old_substr, new_substr)   --> Find and replace a substring 
+    '''
 
     payload = {
         "order_reference": order_id,
         "amount": str(total),
         "currency": "SGD",
-        "return_url": return_url,
+        "return_url": url_for("payment_return", transaction_ref="transaction_ref", _external=True),   # generate an aboslute url (_external=True)
+        # Note: The URL saved here translates the curly braces to   %7B = '{'   and     %7D = '}'
+        #   * We need to change it such that we only store the payment_return and concat the transaction_ref later
     }
     headers = {
         "X-Client-ID": VELORAGATE_CLIENT_ID,
@@ -242,6 +249,7 @@ def process_veloragate_payment():
     return redirect(checkout_url, code=303)
 
 
+# Receives a response and renders the merchant results page
 @app.get("/payment-return/<transaction_ref>")
 def payment_return(transaction_ref):
     """Retrieve a completed payment result after the hosted checkout returns."""
@@ -249,6 +257,7 @@ def payment_return(transaction_ref):
         abort(404)
 
     try:
+        # Send a HTTP get request from {veloragate}/api/v1/transactions/{trnasaction_ref}
         response = requests.get(
             f"{PAYMENT_GATEWAY_URL.rsplit('/payment-intents', 1)[0]}/transactions/{transaction_ref}",
             headers={
@@ -257,10 +266,14 @@ def payment_return(transaction_ref):
             },
             timeout=(3.05, 10),
         )
-        response.raise_for_status()
-        result = response.json()
+
+        response.raise_for_status() # Throws error if reponse from VeloraGate is invalid
+
+        result = response.json()    # Convert the application/json HTTP body into a python dict
+
         if not isinstance(result, dict):
             raise ValueError("Gateway response must be a JSON object.")
+        
     except (requests.RequestException, ValueError):
         app.logger.exception("Payment-status request failed")
         return render_template(
@@ -274,11 +287,14 @@ def payment_return(transaction_ref):
         session.pop("cart_product_ids", None)
         session.pop("veloragate_order_id", None)
         session.pop("veloragate_idempotency_key", None)
+
     elif result.get("status") in {"declined", "cancelled"}:
         # A declined/cancelled intent cannot be confirmed again, so permit a
         # fresh checkout attempt while retaining the customer's cart.
         session.pop("veloragate_order_id", None)
         session.pop("veloragate_idempotency_key", None)
+
+    # Render the results template
     return render_template(
         "results.html",
         order_id=result.get("order_reference", "Unknown"),
