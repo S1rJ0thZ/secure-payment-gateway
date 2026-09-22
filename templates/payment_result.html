@@ -23,7 +23,7 @@
     </dl>
     <p class="note">Give this payment reference to the merchant if you need help. The merchant can retrieve the final status through its authenticated gateway API.</p>
     {% if transaction.merchant_return_url %}
-      <p><a href="{{ transaction.merchant_return_url | replace('{transaction_ref}', transaction.transaction_ref) }}">Return to merchant</a></p>
+      <p><a href="{{ transaction.merchant_return_url | replace('transaction_ref', transaction.transaction_ref) }}">Return to merchant</a></p>
     {% endif %}
   </main>
 </body>
