@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.security import check_password_hash, generate_password_hash
+import bcrypt       # Change the password hashing algo (Better against offline dictionary attacks)
 
 from control.acra_control import verify_acra_business
 from control.audit_log_control import record_audit_log
@@ -238,6 +239,7 @@ def change_password(
         if user is None:
             return AccountResult(False, "Account could not be found.")
 
+        # Hash current password and check record
         try:
             current_is_valid = check_password_hash(user.password_hash, current_password)
         except (TypeError, ValueError):
@@ -248,8 +250,11 @@ def change_password(
         if current_password == new_password:
             return AccountResult(False, "New password must be different from your current password.")
 
-        user.password_hash = generate_password_hash(new_password)
+        # Hash and store new password
+        user.password_hash = bcrypt.hashpw(new_password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")      # Change this first to use new bcrypt hashing algo
+        # old: generate_password_hash(new_password)       
         db.session.commit()
+
         record_audit_log(
             action="password.changed",
             entity_type="user",

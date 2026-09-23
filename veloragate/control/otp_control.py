@@ -5,7 +5,10 @@ import secrets
 import string
 from datetime import datetime, timedelta, timezone
 
+'''
 import bcrypt
+'''
+from werkzeug.security import generate_password_hash, check_password_hash   # Use a faster hash for OTPs
 from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -35,7 +38,7 @@ def generate_otp_code(length: int = OTP_LENGTH) -> str:
 
 def hash_otp(otp: str) -> str:
     """Hash an OTP so the plaintext code is never stored in the database."""
-    return bcrypt.hashpw(otp.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    return generate_password_hash(otp)      # Old bcrypt generation: bcrypt.hashpw(otp.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 
 def create_otp(
@@ -151,9 +154,16 @@ def validate_otp(user_id: int, user_input: str, *, commit: bool = True) -> bool:
         return False
 
     try:
-        valid = bcrypt.checkpw(
+        # Hash password input and compare
+        valid = check_password_hash(record.otp_hash, user_input)
+        
+        # Old bcrypt hash validation
+        '''
+        bcrypt.checkpw(
             user_input.encode("utf-8"), record.otp_hash.encode("utf-8")
         )
+        '''
+
     except (AttributeError, TypeError, ValueError):
         valid = False
 
