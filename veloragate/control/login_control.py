@@ -2,7 +2,10 @@ from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
+from bcrypt import checkpw      # Use slower hash to slow down offline dictionary attacks
+'''
 from werkzeug.security import check_password_hash
+'''
 
 from control.audit_log_control import record_audit_log
 from database import db
@@ -73,7 +76,8 @@ def authenticate_user(
         )
 
     try:
-        password_is_valid = check_password_hash(user.password_hash, password)
+        # Hash password and compare
+        password_is_valid = checkpw(password.encode("utf-8"), user.password_hash.encode("utf-8"))       # Old werkzeug hash validation: check_password_hash(user.password_hash, password)
     except (TypeError, ValueError):
         password_is_valid = False
 
