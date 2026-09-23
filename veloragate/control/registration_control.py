@@ -3,7 +3,10 @@ from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from bcrypt import hashpw, gensalt   # Use slower hash to slow down offline dictionary attacks
+'''
 from werkzeug.security import generate_password_hash
+'''
 
 from control.acra_control import verify_acra_business
 from control.audit_log_control import record_audit_log
@@ -124,7 +127,7 @@ def register_customer(
         user = User(
             email=email,
             phone_num=phone_num or None,
-            password_hash=generate_password_hash(password),
+            password_hash=hashpw(password.encode("utf-8"), gensalt()).decode("utf-8"),      # Old wekzeug hash generation: generate_password_hash(password)
             account_status="inactive",
             role="customer",
         )
@@ -207,7 +210,7 @@ def register_merchant(
         user = User(
             email=email,
             phone_num=phone_num or None,
-            password_hash=generate_password_hash(password),
+            password_hash=hashpw(password.encode("utf-8"), gensalt()).decode("utf-8"),      # Old werkzeug hash generation: generate_password_hash(password)
             account_status="inactive",
             role="merchant",
         )
