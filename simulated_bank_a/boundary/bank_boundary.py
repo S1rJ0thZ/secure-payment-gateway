@@ -11,6 +11,7 @@ from control.bank_control import (
     authenticate_bank,
     authorise_payment,
     lookup_authorisation,
+    verify_account,
 )
 
 
@@ -67,6 +68,31 @@ def authorise():
     )
 
 
+@bank_blueprint.post("/accounts/verify")
+def account_verification():
+    """Verify merchant settlement-account details for a trusted network caller."""
+    if _authenticated_bank() is None:
+        return _unauthorised()
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "invalid_payload", "message": "A JSON request body is required."}), 400
+
+    result = verify_account(
+        payload.get("account_number", ""), payload.get("account_holder_name", "")
+    )
+    if not result.success:
+        return jsonify({"error": "invalid_request", "message": result.message}), 400
+    return jsonify(
+        {
+            "verified": result.verified,
+            "account_status": result.account_status,
+            "currency": result.currency,
+            "message": result.message,
+        }
+    )
+
+
 @bank_blueprint.get("/authorisation/<transaction_ref>")
 def authorisation_status(transaction_ref: str):
     """Return the recorded authorisation decision for a transaction."""
@@ -75,7 +101,7 @@ def authorisation_status(transaction_ref: str):
         return _unauthorised()
 
     record = lookup_authorisation(transaction_ref)
-    if record is None or record.bank_id != bank.bank_id:
+    if record is None:
         return (
             jsonify(
                 {

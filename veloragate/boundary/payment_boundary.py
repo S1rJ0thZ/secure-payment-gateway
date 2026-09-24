@@ -214,7 +214,8 @@ def create_payment_intent():
 
         # Create new transaction (Since no prior unique idempotency key)
         transaction = Transaction(
-            transaction_ref=str(uuid.uuid7()),
+            # UUIDv7 is available on Python 3.14+; keep local older runtimes working.
+            transaction_ref=str(getattr(uuid, "uuid7", uuid.uuid4)()),
             merchant_id=merchant.user_id,
             order_reference=order_reference,
             merchant_return_url=return_url,

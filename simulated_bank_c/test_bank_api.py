@@ -49,7 +49,6 @@ def seed():
     db.session.flush()
 
     customer = SimulatedBankCustomer(
-        bank_id=bank.bank_id,
         customer_reference="TEST-CUST-000001",
         full_name="Alice Tan",
         email="alice@example.com",
@@ -61,7 +60,6 @@ def seed():
     db.session.flush()
 
     account = SimulatedBankAccount(
-        bank_id=bank.bank_id,
         customer_id=customer.customer_id,
         account_number="SIM0000000001",
         account_type="savings",
@@ -97,7 +95,7 @@ def main() -> None:
             "only bank tables are defined",
             table_names
             == {
-                "simulated_banks",
+                "simulated_bank_details",
                 "simulated_bank_customers",
                 "simulated_bank_accounts",
                 "bank_authorisations",
@@ -137,12 +135,12 @@ def main() -> None:
         )
 
         check(
-            "balance debited to 400.00",
+            "approval leaves balance unchanged at 500.00",
             db.session.get(
                 SimulatedBankAccount,
                 account.account_id,
             ).balance
-            == Decimal("400.00"),
+            == Decimal("500.00"),
         )
 
         check(
@@ -167,17 +165,18 @@ def main() -> None:
         )
 
         check(
-            "replay returns same decision",
-            replay.decision == "approved",
+            "replay returns same decision and authorisation reference",
+            replay.decision == "approved"
+            and replay.authorisation_id == result.authorisation_id,
         )
 
         check(
-            "replay does not debit again",
+            "replay leaves balance unchanged",
             db.session.get(
                 SimulatedBankAccount,
                 account.account_id,
             ).balance
-            == Decimal("400.00"),
+            == Decimal("500.00"),
         )
 
         print("\nDecline paths")
@@ -201,7 +200,7 @@ def main() -> None:
                 SimulatedBankAccount,
                 account.account_id,
             ).balance
-            == Decimal("400.00"),
+            == Decimal("500.00"),
         )
 
         missing = authorise_payment(
@@ -232,7 +231,6 @@ def main() -> None:
         )
 
         frozen = SimulatedBankAccount(
-            bank_id=bank.bank_id,
             customer_id=customer.customer_id,
             account_number="SIM0000000009",
             account_type="savings",
@@ -384,6 +382,12 @@ def main() -> None:
             "authorise endpoint approves",
             http_result.status_code == 200
             and http_result.get_json()["decision"] == "approved",
+        )
+
+        db.session.refresh(account)
+        check(
+            "authorise endpoint leaves persisted balance unchanged",
+            account.balance == Decimal("500.00"),
         )
 
         status_result = client.get(

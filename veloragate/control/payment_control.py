@@ -263,8 +263,11 @@ def authorise_card_payment(
         transaction.failure_code = (response.decline_reason or "declined")[:100]
         message = "Payment declined."
 
+    # Authorisation IDs are local to each bank, so retain the issuer as well.
     transaction.bank_authorisation_ref = (
-        str(response.authorisation_id) if response.authorisation_id is not None else None
+        f"{response.bank_code}:{response.authorisation_id}"
+        if response.bank_code and response.authorisation_id is not None
+        else str(response.authorisation_id) if response.authorisation_id is not None else None
     )
 
     try:

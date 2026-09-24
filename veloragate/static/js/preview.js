@@ -460,7 +460,8 @@ const VG = {
         toggleStatus: () => this.toggleStatus(action),
         copy: () => this.copyText(action.dataset.copy || ''),
         toggleFilter: () => this.toggleFilterPanel(action.dataset.target),
-        paymentSession: () => this.previewPaymentSession(),
+        merchantTransaction: () => this.showMerchantTransaction(action),
+        customerTransaction: () => this.showCustomerTransaction(action),
         switchScreen: () => document.querySelector(`[data-screen-target="${action.dataset.target}"]`)?.click()
       };
       actions[type]?.();
@@ -488,6 +489,74 @@ const VG = {
     drawer.classList.add('open');
     document.body.classList.add('modal-open');
     if (window.gsap && !this.prefersReduced) gsap.fromTo(drawer, { x: '100%' }, { x: 0, duration: .38, ease: 'power4.out' });
+  },
+
+  showMerchantTransaction(action) {
+    const drawer = document.getElementById('merchant-transaction-drawer');
+    if (!drawer) return;
+    const values = {
+      reference: action.dataset.reference || '—',
+      order: action.dataset.order || '—',
+      customer: action.dataset.customer || '—',
+      amount: action.dataset.amount || '—',
+      created: action.dataset.created || '—',
+      method: action.dataset.method || '—',
+      status: (action.dataset.status || 'unknown').replaceAll('_', ' '),
+      bankReference: action.dataset.bankReference || '—',
+      settlementStatus: (action.dataset.settlementStatus || 'not started').replaceAll('_', ' '),
+      settlementReference: action.dataset.settlementReference || '—',
+      failure: action.dataset.failure || '—'
+    };
+    drawer.querySelectorAll('[data-merchant-transaction-field]').forEach((field) => {
+      const fieldName = field.dataset.merchantTransactionField;
+      const value = values[fieldName] || '—';
+      field.textContent = ['status', 'settlementStatus'].includes(fieldName)
+        ? value.replace(/\b\w/g, (letter) => letter.toUpperCase()) : value;
+    });
+    const status = action.dataset.status || 'unknown';
+    const badge = drawer.querySelector('[data-merchant-transaction-badge]');
+    if (badge) {
+      const statusClass = status === 'approved' ? 'status-success'
+        : ['declined', 'blocked', 'cancelled'].includes(status) ? 'status-failed'
+        : status === 'flagged' ? 'status-flagged'
+        : status === 'unknown' ? 'status-neutral' : 'status-pending';
+      badge.className = `status-badge ${statusClass}`;
+      badge.textContent = status.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+    }
+    this.openDrawer('merchant-transaction-drawer');
+  },
+
+  showCustomerTransaction(action) {
+    const drawer = document.getElementById('customer-transaction-drawer');
+    if (!drawer) return;
+    const values = {
+      reference: action.dataset.reference || '—',
+      order: action.dataset.order || '—',
+      merchant: action.dataset.merchant || '—',
+      amount: action.dataset.amount || '—',
+      created: action.dataset.created || '—',
+      method: action.dataset.method || '—',
+      status: (action.dataset.status || 'unknown').replaceAll('_', ' '),
+      settlementStatus: (action.dataset.settlementStatus || 'not started').replaceAll('_', ' '),
+      failure: action.dataset.failure || '—'
+    };
+    drawer.querySelectorAll('[data-customer-transaction-field]').forEach((field) => {
+      const fieldName = field.dataset.customerTransactionField;
+      const value = values[fieldName] || '—';
+      field.textContent = ['status', 'settlementStatus'].includes(fieldName)
+        ? value.replace(/\b\w/g, (letter) => letter.toUpperCase()) : value;
+    });
+    const status = action.dataset.status || 'unknown';
+    const badge = drawer.querySelector('[data-customer-transaction-badge]');
+    if (badge) {
+      const statusClass = status === 'approved' ? 'status-success'
+        : ['declined', 'blocked', 'cancelled'].includes(status) ? 'status-failed'
+        : status === 'flagged' ? 'status-flagged'
+        : status === 'unknown' ? 'status-neutral' : 'status-pending';
+      badge.className = `status-badge ${statusClass}`;
+      badge.textContent = status.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+    }
+    this.openDrawer('customer-transaction-drawer');
   },
 
   closeOverlays() {
@@ -573,10 +642,6 @@ const VG = {
     panel.classList.toggle('hidden');
     if (window.gsap && !this.prefersReduced && !panel.classList.contains('hidden')) gsap.fromTo(panel, { y: -10, opacity: 0 }, { y: 0, opacity: 1, duration: .28, ease: 'power2.out' });
     if (window.ScrollTrigger) ScrollTrigger.refresh();
-  },
-
-  previewPaymentSession() {
-    this.toast('Payment-session creation requires the Flask payment endpoint.', 'primary');
   },
 
   initOtpInputs() {

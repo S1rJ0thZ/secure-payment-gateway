@@ -2,6 +2,7 @@
 
 import os
 import sys
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -117,6 +118,11 @@ def main() -> None:
         )
         assert created.status_code == 201, created.get_data(as_text=True)
         transaction_ref = created.get_json()["transaction_ref"]
+        transaction = db.session.get(Transaction, transaction_ref)
+        assert transaction.settlement_status == "not_started"
+        assert transaction.settlement_ref is None
+        assert transaction.settled_at is None
+        assert transaction.settlement_failure_code is None
 
         with client.session_transaction() as browser_session:
             browser_session["user_id"] = customer_user.user_id
@@ -139,7 +145,11 @@ def main() -> None:
             authorisation_id=1,
             signature_valid=True,
         )
-        with patch("control.payment_control.request_authorisation", return_value=bank_response):
+        real_network = os.getenv("TEST_REAL_CARD_NETWORK") == "1"
+        bank_call = nullcontext() if real_network else patch(
+            "control.payment_control.request_authorisation", return_value=bank_response
+        )
+        with bank_call:
             confirmed = client.post(
                 f"/api/v1/payment-intents/{transaction_ref}/confirm",
                 data={"_csrf_token": csrf, "vault_token_id": card.token_id},
@@ -149,6 +159,10 @@ def main() -> None:
         assert f"http://127.0.0.1:8000/payment-return/{transaction_ref}" in confirmed_html
         assert "%7Btransaction_ref%7D" not in confirmed_html
         assert db.session.get(Transaction, transaction_ref).status == "approved"
+        # Bank approval must not imply that money has been settled.
+        assert db.session.get(Transaction, transaction_ref).settlement_status == "not_started"
+        if real_network:
+            assert db.session.get(Transaction, transaction_ref).bank_authorisation_ref.startswith("BANKA:")
         print("saved vault checkout passed")
 
 

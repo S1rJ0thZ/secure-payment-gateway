@@ -6,6 +6,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from boundary.login_boundary import begin_email_verification, role_required
 from boundary.security import client_ip_address
 from control.account_control import change_password, update_customer_profile
+from control.customer_transaction_control import list_customer_transactions
+from control.merchant_transaction_control import TRANSACTION_STATUSES
 from control.payment_control import (
     disable_vault_card,
     list_active_vault_cards,
@@ -72,8 +74,22 @@ def portal():
     requested_screen = request.args.get("screen")
     initial_screen = (
         requested_screen
-        if requested_screen in {"dashboard", "profile", "payment-methods"}
+        if requested_screen in {"dashboard", "history", "profile", "payment-methods"}
         else "dashboard"
+    )
+    transaction_search = request.args.get("customer_transaction_search", "").strip()[:128]
+    transaction_status = request.args.get("customer_transaction_status", "").strip().lower()
+    if transaction_status not in TRANSACTION_STATUSES:
+        transaction_status = ""
+    customer_transactions = list_customer_transactions(
+        user.user_id,
+        search=transaction_search,
+        status=transaction_status,
+    )
+    recent_customer_transactions = (
+        customer_transactions[:5]
+        if not transaction_search and not transaction_status
+        else list_customer_transactions(user.user_id, limit=5)
     )
 
     return render_template(
@@ -85,6 +101,11 @@ def portal():
         customer_id=f"CUS-{user.user_id:06d}",
         created_date=user.created_at.strftime("%d %b %Y") if user.created_at else "—",
         initial_screen=initial_screen,
+        customer_transactions=customer_transactions,
+        recent_customer_transactions=recent_customer_transactions,
+        transaction_statuses=TRANSACTION_STATUSES,
+        customer_transaction_search=transaction_search,
+        customer_transaction_status=transaction_status,
         vault_cards=list_active_vault_cards(user.user_id),
         payment_methods_return_to=_safe_local_return_path(request.args.get("return_to")),
         initial_modal=(

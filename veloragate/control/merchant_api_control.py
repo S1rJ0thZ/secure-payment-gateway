@@ -12,6 +12,7 @@ from control.audit_log_control import record_audit_log
 from database import db
 from entity.merchant import Merchant
 from entity.merchant_api_key import MerchantAPIKey
+from entity.merchant_bank_account import MerchantBankAccount
 
 
 DEFAULT_SCOPES = ["payments:create", "payments:read"]
@@ -71,6 +72,16 @@ def _issued_view(record: MerchantAPIKey, client_secret: str) -> IssuedCredential
     )
 
 
+def _has_verified_settlement_account(merchant_id: int) -> bool:
+    return db.session.scalar(
+        select(MerchantBankAccount.merchant_bank_account_id).where(
+            MerchantBankAccount.merchant_id == merchant_id,
+            MerchantBankAccount.status == "verified",
+            MerchantBankAccount.is_default.is_(True),
+        )
+    ) is not None
+
+
 def list_credentials(merchant_id: int) -> list[MerchantAPIKey]:
     """Return this merchant's credentials, newest first."""
     try:
@@ -94,6 +105,13 @@ def issue_credential(
         if _lock_merchant(merchant_id) is None:
             db.session.rollback()
             return CredentialResult(False, "Merchant account could not be found.")
+
+        if not _has_verified_settlement_account(merchant_id):
+            db.session.rollback()
+            return CredentialResult(
+                False,
+                "Add and verify a settlement bank account before generating API credentials.",
+            )
 
         active_key = db.session.execute(
             select(MerchantAPIKey.key_id).where(
@@ -141,6 +159,13 @@ def rotate_credential(
         if _lock_merchant(merchant_id) is None:
             db.session.rollback()
             return CredentialResult(False, "Merchant account could not be found.")
+
+        if not _has_verified_settlement_account(merchant_id):
+            db.session.rollback()
+            return CredentialResult(
+                False,
+                "Add and verify a settlement bank account before rotating API credentials.",
+            )
 
         db.session.execute(
             update(MerchantAPIKey)
@@ -211,4 +236,4 @@ def revoke_credential(
 
 # Validate API credentials and return access token
 def validate_credentials() -> bool:
-    return 
+    return

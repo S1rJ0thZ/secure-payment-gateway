@@ -27,19 +27,16 @@ CREATE DATABASE simulated_bank_a
 USE simulated_bank_a;
 
 CREATE TABLE simulated_bank_details (
-    bank_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
     bank_code VARCHAR(20) NOT NULL,
     bank_name VARCHAR(150) NOT NULL,
     api_key_hash VARCHAR(255) NOT NULL,
     status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (bank_id),
-    UNIQUE KEY uq_simulated_bank_details_code (bank_code)
+    PRIMARY KEY (bank_code)
 ) ENGINE=InnoDB;
 
 CREATE TABLE simulated_bank_customers (
     customer_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    bank_id INT UNSIGNED NOT NULL,
     customer_reference VARCHAR(32) NOT NULL,
     full_name VARCHAR(150) NOT NULL,
     email VARCHAR(255) NULL,
@@ -48,19 +45,16 @@ CREATE TABLE simulated_bank_customers (
     status ENUM('active', 'restricted', 'closed') NOT NULL DEFAULT 'active',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (customer_id),
-    UNIQUE KEY uq_bank_customer_reference (bank_id, customer_reference),
-    KEY idx_bank_customer_email (bank_id, email),
-    KEY idx_bank_customer_phone (bank_id, phone_number),
-    CONSTRAINT fk_bank_customers_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
-        ON DELETE CASCADE ON UPDATE CASCADE
+    UNIQUE KEY uq_bank_customer_reference (customer_reference),
+    KEY idx_bank_customer_email (email),
+    KEY idx_bank_customer_phone (phone_number)
 ) ENGINE=InnoDB;
 
 CREATE TABLE simulated_bank_accounts (
     account_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    bank_id INT UNSIGNED NOT NULL,
     customer_id INT UNSIGNED NOT NULL,
     account_number VARCHAR(34) NOT NULL,
+    card_number_hash VARCHAR(255) NULL,
     account_type ENUM('savings', 'current') NOT NULL DEFAULT 'savings',
     balance DECIMAL(12,2) NOT NULL DEFAULT 0.00,
     currency CHAR(3) NOT NULL DEFAULT 'SGD',
@@ -69,9 +63,6 @@ CREATE TABLE simulated_bank_accounts (
     PRIMARY KEY (account_id),
     UNIQUE KEY uq_bank_accounts_number (account_number),
     KEY idx_bank_accounts_customer (customer_id),
-    CONSTRAINT fk_bank_accounts_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
-        ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_bank_accounts_customer
         FOREIGN KEY (customer_id) REFERENCES simulated_bank_customers(customer_id)
         ON DELETE RESTRICT ON UPDATE CASCADE
@@ -79,7 +70,6 @@ CREATE TABLE simulated_bank_accounts (
 
 CREATE TABLE bank_authorisations (
     authorisation_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    bank_id INT UNSIGNED NOT NULL,
     account_id INT UNSIGNED NULL,
     transaction_ref VARCHAR(64) NOT NULL,
     idempotency_key VARCHAR(64) NOT NULL,
@@ -92,9 +82,6 @@ CREATE TABLE bank_authorisations (
     PRIMARY KEY (authorisation_id),
     UNIQUE KEY uq_bank_auth_idempotency (idempotency_key),
     KEY idx_bank_auth_txn_ref (transaction_ref),
-    CONSTRAINT fk_bank_auth_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
-        ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_bank_auth_account
         FOREIGN KEY (account_id) REFERENCES simulated_bank_accounts(account_id)
         ON DELETE SET NULL ON UPDATE CASCADE
@@ -109,20 +96,20 @@ VALUES (
 );
 
 INSERT INTO simulated_bank_customers
-    (bank_id, customer_reference, full_name, email, phone_number, date_of_birth, status)
+    (customer_reference, full_name, email, phone_number, date_of_birth, status)
 VALUES
-    (1, 'A-CUST-000001', 'Alice Tan',       'alice.tan@banka.test',       '91234567', '1999-04-12', 'active'),
-    (1, 'A-CUST-000002', 'Ryan Lim',        'ryan.lim@banka.test',        '92345678', '1998-08-23', 'active'),
-    (1, 'A-CUST-000003', 'Sarah Ng',        'sarah.ng@banka.test',        '93456789', '2000-01-15', 'active'),
-    (1, 'A-CUST-000004', 'Mohamed Irfan',   'irfan.mohamed@banka.test',   '94567890', '1997-11-03', 'active');
+    ('A-CUST-000001', 'Alice Tan',       'alice.tan@banka.test',       '91234567', '1999-04-12', 'active'),
+    ('A-CUST-000002', 'Ryan Lim',        'ryan.lim@banka.test',        '92345678', '1998-08-23', 'active'),
+    ('A-CUST-000003', 'Sarah Ng',        'sarah.ng@banka.test',        '93456789', '2000-01-15', 'active'),
+    ('A-CUST-000004', 'Mohamed Irfan',   'irfan.mohamed@banka.test',   '94567890', '1997-11-03', 'active');
 
 INSERT INTO simulated_bank_accounts
-    (bank_id, customer_id, account_number, account_type, balance, currency, status)
+    (customer_id, account_number, account_type, balance, currency, status)
 VALUES
-    (1, 1, 'A10000000001', 'savings', 1000.00, 'SGD', 'active'),
-    (1, 2, 'A10000000002', 'savings',   50.00, 'SGD', 'active'),
-    (1, 3, 'A10000000003', 'savings', 2500.00, 'SGD', 'frozen'),
-    (1, 4, 'A10000000004', 'current',  800.00, 'USD', 'active');
+    (1, 'A10000000001', 'savings', 1000.00, 'SGD', 'active'),
+    (2, 'A10000000002', 'savings',   50.00, 'SGD', 'active'),
+    (3, 'A10000000003', 'savings', 2500.00, 'SGD', 'frozen'),
+    (4, 'A10000000004', 'current',  800.00, 'USD', 'active');
 
 -- ============================================================
 -- BANK B
@@ -133,19 +120,16 @@ CREATE DATABASE simulated_bank_b
 USE simulated_bank_b;
 
 CREATE TABLE simulated_bank_details (
-    bank_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
     bank_code VARCHAR(20) NOT NULL,
     bank_name VARCHAR(150) NOT NULL,
     api_key_hash VARCHAR(255) NOT NULL,
     status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (bank_id),
-    UNIQUE KEY uq_simulated_bank_details_code (bank_code)
+    PRIMARY KEY (bank_code)
 ) ENGINE=InnoDB;
 
 CREATE TABLE simulated_bank_customers (
     customer_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    bank_id INT UNSIGNED NOT NULL,
     customer_reference VARCHAR(32) NOT NULL,
     full_name VARCHAR(150) NOT NULL,
     email VARCHAR(255) NULL,
@@ -154,19 +138,16 @@ CREATE TABLE simulated_bank_customers (
     status ENUM('active', 'restricted', 'closed') NOT NULL DEFAULT 'active',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (customer_id),
-    UNIQUE KEY uq_bank_customer_reference (bank_id, customer_reference),
-    KEY idx_bank_customer_email (bank_id, email),
-    KEY idx_bank_customer_phone (bank_id, phone_number),
-    CONSTRAINT fk_bank_customers_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
-        ON DELETE CASCADE ON UPDATE CASCADE
+    UNIQUE KEY uq_bank_customer_reference (customer_reference),
+    KEY idx_bank_customer_email (email),
+    KEY idx_bank_customer_phone (phone_number)
 ) ENGINE=InnoDB;
 
 CREATE TABLE simulated_bank_accounts (
     account_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    bank_id INT UNSIGNED NOT NULL,
     customer_id INT UNSIGNED NOT NULL,
     account_number VARCHAR(34) NOT NULL,
+    card_number_hash VARCHAR(255) NULL,
     account_type ENUM('savings', 'current') NOT NULL DEFAULT 'savings',
     balance DECIMAL(12,2) NOT NULL DEFAULT 0.00,
     currency CHAR(3) NOT NULL DEFAULT 'SGD',
@@ -175,9 +156,6 @@ CREATE TABLE simulated_bank_accounts (
     PRIMARY KEY (account_id),
     UNIQUE KEY uq_bank_accounts_number (account_number),
     KEY idx_bank_accounts_customer (customer_id),
-    CONSTRAINT fk_bank_accounts_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
-        ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_bank_accounts_customer
         FOREIGN KEY (customer_id) REFERENCES simulated_bank_customers(customer_id)
         ON DELETE RESTRICT ON UPDATE CASCADE
@@ -185,7 +163,6 @@ CREATE TABLE simulated_bank_accounts (
 
 CREATE TABLE bank_authorisations (
     authorisation_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    bank_id INT UNSIGNED NOT NULL,
     account_id INT UNSIGNED NULL,
     transaction_ref VARCHAR(64) NOT NULL,
     idempotency_key VARCHAR(64) NOT NULL,
@@ -198,9 +175,6 @@ CREATE TABLE bank_authorisations (
     PRIMARY KEY (authorisation_id),
     UNIQUE KEY uq_bank_auth_idempotency (idempotency_key),
     KEY idx_bank_auth_txn_ref (transaction_ref),
-    CONSTRAINT fk_bank_auth_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
-        ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_bank_auth_account
         FOREIGN KEY (account_id) REFERENCES simulated_bank_accounts(account_id)
         ON DELETE SET NULL ON UPDATE CASCADE
@@ -215,20 +189,20 @@ VALUES (
 );
 
 INSERT INTO simulated_bank_customers
-    (bank_id, customer_reference, full_name, email, phone_number, date_of_birth, status)
+    (customer_reference, full_name, email, phone_number, date_of_birth, status)
 VALUES
-    (1, 'B-CUST-000001', 'Marcus Lee',      'marcus.lee@bankb.test',      '81112222', '1996-06-18', 'active'),
-    (1, 'B-CUST-000002', 'Chloe Wong',      'chloe.wong@bankb.test',      '82223333', '2001-02-09', 'active'),
-    (1, 'B-CUST-000003', 'Daniel Goh',       'daniel.goh@bankb.test',       '83334444', '1995-12-30', 'active'),
-    (1, 'B-CUST-000004', 'Alice Tan',        'alice.tan@bankb.test',        '91234567', '1999-04-12', 'active');
+    ('B-CUST-000001', 'Marcus Lee',      'marcus.lee@bankb.test',      '81112222', '1996-06-18', 'active'),
+    ('B-CUST-000002', 'Chloe Wong',      'chloe.wong@bankb.test',      '82223333', '2001-02-09', 'active'),
+    ('B-CUST-000003', 'Daniel Goh',       'daniel.goh@bankb.test',       '83334444', '1995-12-30', 'active'),
+    ('B-CUST-000004', 'Alice Tan',        'alice.tan@bankb.test',        '91234567', '1999-04-12', 'active');
 
 INSERT INTO simulated_bank_accounts
-    (bank_id, customer_id, account_number, account_type, balance, currency, status)
+    (customer_id, account_number, account_type, balance, currency, status)
 VALUES
-    (1, 1, 'B20000000001', 'savings', 1800.00, 'SGD', 'active'),
-    (1, 2, 'B20000000002', 'savings',   25.00, 'SGD', 'active'),
-    (1, 3, 'B20000000003', 'current', 3200.00, 'SGD', 'frozen'),
-    (1, 4, 'B20000000004', 'savings',  600.00, 'USD', 'active');
+    (1, 'B20000000001', 'savings', 1800.00, 'SGD', 'active'),
+    (2, 'B20000000002', 'savings',   25.00, 'SGD', 'active'),
+    (3, 'B20000000003', 'current', 3200.00, 'SGD', 'frozen'),
+    (4, 'B20000000004', 'savings',  600.00, 'USD', 'active');
 
 -- ============================================================
 -- BANK C
@@ -239,19 +213,16 @@ CREATE DATABASE simulated_bank_c
 USE simulated_bank_c;
 
 CREATE TABLE simulated_bank_details (
-    bank_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
     bank_code VARCHAR(20) NOT NULL,
     bank_name VARCHAR(150) NOT NULL,
     api_key_hash VARCHAR(255) NOT NULL,
     status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (bank_id),
-    UNIQUE KEY uq_simulated_bank_details_code (bank_code)
+    PRIMARY KEY (bank_code)
 ) ENGINE=InnoDB;
 
 CREATE TABLE simulated_bank_customers (
     customer_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    bank_id INT UNSIGNED NOT NULL,
     customer_reference VARCHAR(32) NOT NULL,
     full_name VARCHAR(150) NOT NULL,
     email VARCHAR(255) NULL,
@@ -260,19 +231,16 @@ CREATE TABLE simulated_bank_customers (
     status ENUM('active', 'restricted', 'closed') NOT NULL DEFAULT 'active',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (customer_id),
-    UNIQUE KEY uq_bank_customer_reference (bank_id, customer_reference),
-    KEY idx_bank_customer_email (bank_id, email),
-    KEY idx_bank_customer_phone (bank_id, phone_number),
-    CONSTRAINT fk_bank_customers_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
-        ON DELETE CASCADE ON UPDATE CASCADE
+    UNIQUE KEY uq_bank_customer_reference (customer_reference),
+    KEY idx_bank_customer_email (email),
+    KEY idx_bank_customer_phone (phone_number)
 ) ENGINE=InnoDB;
 
 CREATE TABLE simulated_bank_accounts (
     account_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    bank_id INT UNSIGNED NOT NULL,
     customer_id INT UNSIGNED NOT NULL,
     account_number VARCHAR(34) NOT NULL,
+    card_number_hash VARCHAR(255) NULL,
     account_type ENUM('savings', 'current') NOT NULL DEFAULT 'savings',
     balance DECIMAL(12,2) NOT NULL DEFAULT 0.00,
     currency CHAR(3) NOT NULL DEFAULT 'SGD',
@@ -281,9 +249,6 @@ CREATE TABLE simulated_bank_accounts (
     PRIMARY KEY (account_id),
     UNIQUE KEY uq_bank_accounts_number (account_number),
     KEY idx_bank_accounts_customer (customer_id),
-    CONSTRAINT fk_bank_accounts_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
-        ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_bank_accounts_customer
         FOREIGN KEY (customer_id) REFERENCES simulated_bank_customers(customer_id)
         ON DELETE RESTRICT ON UPDATE CASCADE
@@ -291,7 +256,6 @@ CREATE TABLE simulated_bank_accounts (
 
 CREATE TABLE bank_authorisations (
     authorisation_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    bank_id INT UNSIGNED NOT NULL,
     account_id INT UNSIGNED NULL,
     transaction_ref VARCHAR(64) NOT NULL,
     idempotency_key VARCHAR(64) NOT NULL,
@@ -304,9 +268,6 @@ CREATE TABLE bank_authorisations (
     PRIMARY KEY (authorisation_id),
     UNIQUE KEY uq_bank_auth_idempotency (idempotency_key),
     KEY idx_bank_auth_txn_ref (transaction_ref),
-    CONSTRAINT fk_bank_auth_bank
-        FOREIGN KEY (bank_id) REFERENCES simulated_bank_details(bank_id)
-        ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_bank_auth_account
         FOREIGN KEY (account_id) REFERENCES simulated_bank_accounts(account_id)
         ON DELETE SET NULL ON UPDATE CASCADE
@@ -321,20 +282,20 @@ VALUES (
 );
 
 INSERT INTO simulated_bank_customers
-    (bank_id, customer_reference, full_name, email, phone_number, date_of_birth, status)
+    (customer_reference, full_name, email, phone_number, date_of_birth, status)
 VALUES
-    (1, 'C-CUST-000001', 'Ethan Tan',       'ethan.tan@bankc.test',       '87776666', '1998-09-21', 'active'),
-    (1, 'C-CUST-000002', 'Nur Aisyah',      'nur.aisyah@bankc.test',      '86665555', '2000-05-14', 'active'),
-    (1, 'C-CUST-000003', 'Benjamin Koh',    'benjamin.koh@bankc.test',    '85554444', '1997-03-07', 'active'),
-    (1, 'C-CUST-000004', 'Sarah Ng',        'sarah.ng@bankc.test',        '93456789', '2000-01-15', 'active');
+    ('C-CUST-000001', 'Ethan Tan',       'ethan.tan@bankc.test',       '87776666', '1998-09-21', 'active'),
+    ('C-CUST-000002', 'Nur Aisyah',      'nur.aisyah@bankc.test',      '86665555', '2000-05-14', 'active'),
+    ('C-CUST-000003', 'Benjamin Koh',    'benjamin.koh@bankc.test',    '85554444', '1997-03-07', 'active'),
+    ('C-CUST-000004', 'Sarah Ng',        'sarah.ng@bankc.test',        '93456789', '2000-01-15', 'active');
 
 INSERT INTO simulated_bank_accounts
-    (bank_id, customer_id, account_number, account_type, balance, currency, status)
+    (customer_id, account_number, account_type, balance, currency, status)
 VALUES
-    (1, 1, 'C30000000001', 'savings', 2200.00, 'SGD', 'active'),
-    (1, 2, 'C30000000002', 'savings',   40.00, 'SGD', 'active'),
-    (1, 3, 'C30000000003', 'current', 1500.00, 'SGD', 'frozen'),
-    (1, 4, 'C30000000004', 'savings',  900.00, 'USD', 'active');
+    (1, 'C30000000001', 'savings', 2200.00, 'SGD', 'active'),
+    (2, 'C30000000002', 'savings',   40.00, 'SGD', 'active'),
+    (3, 'C30000000003', 'current', 1500.00, 'SGD', 'frozen'),
+    (4, 'C30000000004', 'savings',  900.00, 'USD', 'active');
 
 -- ============================================================
 -- FINAL VERIFICATION
