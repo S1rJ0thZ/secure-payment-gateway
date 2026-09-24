@@ -9,6 +9,16 @@ from control.merchant_api_control import (
     revoke_credential,
     rotate_credential,
 )
+from control.merchant_bank_account_control import (
+    SUPPORTED_BANKS,
+    add_bank_account,
+    has_verified_bank_account,
+    list_bank_accounts,
+)
+from control.merchant_transaction_control import (
+    TRANSACTION_STATUSES,
+    list_merchant_transactions,
+)
 from control.registration_control import register_merchant
 from database import db
 from entity.merchant import Merchant
@@ -18,9 +28,9 @@ from entity.user import User
 merchant_blueprint = Blueprint("merchant", __name__)
 MERCHANT_SCREENS = {
     "dashboard",
-    "requests",
     "transactions",
     "statistics",
+    "settlement",
     "credentials",
     "profile",
 }
@@ -71,6 +81,17 @@ def _render_portal(*, screen: str | None = None, revealed_credential=None):
         (credential for credential in credentials if credential.status == "active"),
         None,
     )
+    bank_accounts = list_bank_accounts(user.user_id)
+    has_verified_settlement_account = has_verified_bank_account(user.user_id)
+    transaction_search = request.args.get("transaction_search", "").strip()[:128]
+    transaction_status = request.args.get("transaction_status", "").strip().lower()
+    if transaction_status not in TRANSACTION_STATUSES:
+        transaction_status = ""
+    merchant_transactions = list_merchant_transactions(
+        user.user_id,
+        search=transaction_search,
+        status=transaction_status,
+    )
 
     response = make_response(
         render_template(
@@ -89,6 +110,13 @@ def _render_portal(*, screen: str | None = None, revealed_credential=None):
             credentials=credentials,
             active_credential=active_credential,
             revealed_credential=revealed_credential,
+            bank_accounts=bank_accounts,
+            supported_banks=SUPPORTED_BANKS,
+            has_verified_settlement_account=has_verified_settlement_account,
+            merchant_transactions=merchant_transactions,
+            transaction_statuses=TRANSACTION_STATUSES,
+            transaction_search=transaction_search,
+            transaction_status=transaction_status,
         )
     )
     if revealed_credential is not None:
@@ -101,6 +129,20 @@ def _render_portal(*, screen: str | None = None, revealed_credential=None):
 @role_required("merchant")
 def portal():
     return _render_portal()
+
+
+@merchant_blueprint.post("/merchant/settlement-account")
+@role_required("merchant")
+def save_settlement_account():
+    result = add_bank_account(
+        session["user_id"],
+        bank_code=request.form.get("bank_code", ""),
+        account_number=request.form.get("account_number", ""),
+        account_holder_name=request.form.get("account_holder_name", ""),
+        ip_address=client_ip_address(),
+    )
+    flash(result.message, "success" if result.success else "error")
+    return redirect(url_for("merchant.portal", screen="settlement"))
 
 
 @merchant_blueprint.post("/merchant/api-credentials/generate")

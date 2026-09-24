@@ -64,6 +64,16 @@ class Transaction(db.Model):
     checkout_expires_at = db.Column(db.DateTime, nullable=False)
     bank_authorisation_ref = db.Column(db.String(100))
     failure_code = db.Column(db.String(100))
+    # Authorisation does not imply settlement. These fields are updated only
+    # when a future settlement integration confirms its own outcome.
+    settlement_status = db.Column(
+        db.Enum("not_started", "pending", "settled", "failed"),
+        nullable=False,
+        server_default="not_started",
+    )
+    settlement_ref = db.Column(db.String(100), nullable=True)
+    settled_at = db.Column(db.DateTime, nullable=True)
+    settlement_failure_code = db.Column(db.String(100), nullable=True)
     created_at = db.Column(
         db.DateTime, nullable=False, server_default=db.func.current_timestamp()
     )

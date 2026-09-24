@@ -6,10 +6,11 @@ from database import db
 class SimulatedBank(db.Model):
     """A simulated financial institution that can authorise payments."""
 
-    __tablename__ = "simulated_banks"
+    __tablename__ = "simulated_bank_details"
 
-    bank_id = db.Column(INTEGER(unsigned=True), primary_key=True, autoincrement=True)
-    bank_code = db.Column(db.String(20), unique=True, nullable=False)
+    # Each bank service has its own database, so the external code is the
+    # singleton configuration row's natural key.
+    bank_code = db.Column(db.String(20), primary_key=True)
     bank_name = db.Column(db.String(150), nullable=False)
     api_key_hash = db.Column(db.String(255), nullable=False)
     status = db.Column(db.Enum("active", "inactive"), nullable=False, server_default="active")
@@ -27,12 +28,7 @@ class SimulatedBankCustomer(db.Model):
     __tablename__ = "simulated_bank_customers"
 
     customer_id = db.Column(INTEGER(unsigned=True), primary_key=True, autoincrement=True)
-    bank_id = db.Column(
-        INTEGER(unsigned=True),
-        db.ForeignKey("simulated_banks.bank_id", ondelete="CASCADE", onupdate="CASCADE"),
-        nullable=False,
-    )
-    customer_reference = db.Column(db.String(32), nullable=False)
+    customer_reference = db.Column(db.String(32), unique=True, nullable=False)
     full_name = db.Column(db.String(150), nullable=False)
     email = db.Column(db.String(255))
     phone_number = db.Column(db.String(32))
@@ -41,9 +37,8 @@ class SimulatedBankCustomer(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.current_timestamp())
 
     __table_args__ = (
-        db.UniqueConstraint("bank_id", "customer_reference", name="uq_bank_customer_reference"),
-        db.Index("idx_bank_customer_email", "bank_id", "email"),
-        db.Index("idx_bank_customer_phone", "bank_id", "phone_number"),
+        db.Index("idx_bank_customer_email", "email"),
+        db.Index("idx_bank_customer_phone", "phone_number"),
     )
 
 
@@ -58,17 +53,13 @@ class SimulatedBankAccount(db.Model):
     __tablename__ = "simulated_bank_accounts"
 
     account_id = db.Column(INTEGER(unsigned=True), primary_key=True, autoincrement=True)
-    bank_id = db.Column(
-        INTEGER(unsigned=True),
-        db.ForeignKey("simulated_banks.bank_id", ondelete="CASCADE", onupdate="CASCADE"),
-        nullable=False,
-    )
     customer_id = db.Column(
         INTEGER(unsigned=True),
         db.ForeignKey("simulated_bank_customers.customer_id", ondelete="RESTRICT", onupdate="CASCADE"),
         nullable=False,
     )
     account_number = db.Column(db.String(34), unique=True, nullable=False)
+    card_number_hash = db.Column(db.String(255), nullable=True)
     account_type = db.Column(db.Enum("savings", "current"), nullable=False, server_default="savings")
     balance = db.Column(db.Numeric(12, 2), nullable=False, server_default="0.00")
     currency = db.Column(db.String(3), nullable=False, server_default="SGD")
@@ -82,11 +73,6 @@ class BankAuthorisation(db.Model):
     __tablename__ = "bank_authorisations"
 
     authorisation_id = db.Column(INTEGER(unsigned=True), primary_key=True, autoincrement=True)
-    bank_id = db.Column(
-        INTEGER(unsigned=True),
-        db.ForeignKey("simulated_banks.bank_id", ondelete="CASCADE", onupdate="CASCADE"),
-        nullable=False,
-    )
     account_id = db.Column(
         INTEGER(unsigned=True),
         db.ForeignKey("simulated_bank_accounts.account_id", ondelete="SET NULL", onupdate="CASCADE"),

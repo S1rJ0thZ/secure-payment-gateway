@@ -34,6 +34,27 @@ CREATE TABLE IF NOT EXISTS customer_card_vault (
         ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS merchant_bank_accounts (
+    merchant_bank_account_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    merchant_id               INT UNSIGNED NOT NULL,
+    bank_code                 VARCHAR(20) NOT NULL,
+    encrypted_account_number  TEXT NOT NULL,
+    account_number_fingerprint CHAR(64) NOT NULL,
+    last_four                 CHAR(4) NOT NULL,
+    account_holder_name       VARCHAR(150) NOT NULL,
+    currency                  CHAR(3) NOT NULL DEFAULT 'SGD',
+    status                    ENUM('verified', 'disabled') NOT NULL DEFAULT 'verified',
+    is_default                BOOLEAN NOT NULL DEFAULT TRUE,
+    verified_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at                DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at                DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (merchant_bank_account_id),
+    UNIQUE KEY uq_merchant_bank_account (merchant_id, bank_code, account_number_fingerprint),
+    KEY idx_merchant_bank_accounts_merchant (merchant_id),
+    CONSTRAINT fk_merchant_bank_accounts_merchant FOREIGN KEY (merchant_id)
+        REFERENCES merchants(user_id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS transactions (
     transaction_ref       VARCHAR(64) NOT NULL,
     merchant_id           INT UNSIGNED NOT NULL,
@@ -50,6 +71,10 @@ CREATE TABLE IF NOT EXISTS transactions (
     checkout_expires_at   DATETIME NOT NULL,
     bank_authorisation_ref VARCHAR(100) NULL,
     failure_code          VARCHAR(100) NULL,
+    settlement_status     ENUM('not_started', 'pending', 'settled', 'failed') NOT NULL DEFAULT 'not_started',
+    settlement_ref        VARCHAR(100) NULL,
+    settled_at            DATETIME NULL,
+    settlement_failure_code VARCHAR(100) NULL,
     created_at            DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at            DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (transaction_ref),

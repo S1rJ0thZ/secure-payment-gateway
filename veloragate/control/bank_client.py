@@ -1,249 +1,95 @@
-"""Client used by VeloraGate to call the simulated bank service over HTTP.
+"""VeloraGate card-network client; bank credentials live in card_network.
 
-The bank runs as a separate application. VeloraGate reaches it across the
-network and holds no import from it, which is why signature verification is
-implemented here rather than borrowed from the bank's own code. Both sides
-derive the same signature independently from a shared secret, so a response
-can only be trusted if it verifies locally.
+The module and BankResponse names are retained for existing checkout callers.
 """
 
 import hashlib
 import hmac
+import json
 import os
+import re
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 import requests
-from requests import RequestException
-
-
-_DEFAULT_TIMEOUT = 10
 
 
 @dataclass(frozen=True)
 class BankResponse:
-    """Result of an outbound authorisation call to a simulated bank."""
-
     success: bool
     message: str
     decision: str | None = None
     decline_reason: str | None = None
     authorisation_id: int | None = None
     signature_valid: bool = False
+    bank_code: str | None = None
 
 
-def _signing_key() -> bytes:
-    """Return the shared secret used to verify authorisation responses."""
-    secret = os.getenv("BANK_SIGNING_KEY")
-    if not secret:
-        raise RuntimeError(
-            "BANK_SIGNING_KEY is not set. Copy .env.example to .env and add the "
-            "same signing key configured on the simulated bank service."
-        )
-    return secret.encode("utf-8")
-
-
-def _expected_signature(
-    *, transaction_ref: str, amount: Decimal, currency: str, decision: str
-) -> str:
-    """Recompute the signature the bank should have produced."""
-    payload = f"{transaction_ref}|{amount}|{currency}|{decision}"
-    return hmac.new(_signing_key(), payload.encode("utf-8"), hashlib.sha256).hexdigest()
-
-
-def verify_signature(
-    *, transaction_ref: str, amount: Decimal, currency: str, decision: str, signature: str
-) -> bool:
-    """Confirm a bank response was not altered in transit."""
-    if not signature:
-        return False
-    expected = _expected_signature(
-        transaction_ref=transaction_ref,
-        amount=amount,
-        currency=currency,
-        decision=decision,
-    )
-    return hmac.compare_digest(expected, signature)
-
-
-_BANK_DEFAULTS = {
-    "BANKA": ("BANK_A", "http://127.0.0.1:5001/api/bank"),
-    "BANKB": ("BANK_B", "http://127.0.0.1:5002/api/bank"),
-    "BANKC": ("BANK_C", "http://127.0.0.1:5003/api/bank"),
-}
-
-
-def _normalise_bank_code(bank_code: str | None) -> str:
-    """Resolve the target bank while retaining the old BANK_CODE fallback."""
-    return (bank_code or os.getenv("BANK_CODE", "BANKA")).strip().upper()
-
-
-def _bank_base_url(bank_code: str | None = None) -> str:
-    """Return the API endpoint for Bank A, B or C."""
-    code = _normalise_bank_code(bank_code)
-    env_prefix, default_url = _BANK_DEFAULTS.get(
-        code, ("BANK_A", "http://127.0.0.1:5001/api/bank")
-    )
-
-    # BANK_API_URL is retained as a legacy fallback for existing setups.
-    url = os.getenv(f"{env_prefix}_API_URL") or os.getenv("BANK_API_URL") or default_url
-    return url.rstrip("/")
-
-
-def _credentials(bank_code: str | None, api_key: str | None) -> dict:
-    code = _normalise_bank_code(bank_code)
-    env_prefix, _ = _BANK_DEFAULTS.get(code, ("BANK_A", ""))
-    resolved_key = (
-        api_key
-        or os.getenv(f"{env_prefix}_API_KEY")
-        or os.getenv("BANK_API_KEY", "")  # legacy fallback
-    )
-    return {
-        "X-Bank-Code": code,
-        "X-Bank-Api-Key": resolved_key,
-    }
-
-
-def request_authorisation(
-    *,
-    account_number: str,
-    transaction_ref: str,
-    idempotency_key: str,
-    amount: Decimal,
-    currency: str = "SGD",
-    bank_code: str | None = None,
-    api_key: str | None = None,
-) -> BankResponse:
-    """Send a payment to the simulated bank and validate the signed response."""
-    # Get the API credentials for the bank (Change once you create a simulated card-network)
-    headers = _credentials(bank_code, api_key)
-
-    # Set the content
-    headers["Content-Type"] = "application/json"
-
-    # Create HTTP body payload
-    payload = {
-        "account_number": account_number,
-        "transaction_ref": transaction_ref,
-        "idempotency_key": idempotency_key,
-        "amount": str(amount),
-        "currency": currency,
-    }
-
-    # Commented out for DEMO PURPOSES (REMOVE when continuing development)
-    '''
+def _call(method, path, *, transaction_ref, payload=None):
+    api_key = os.getenv("CARD_NETWORK_API_KEY", "")
+    signing_key = os.getenv("CARD_NETWORK_SIGNING_KEY", "")
+    if not api_key or not signing_key:
+        return BankResponse(False, "Card network credentials are not configured.")
+    url = os.getenv("CARD_NETWORK_API_URL", "http://127.0.0.1:5004/api/network").rstrip("/")
     try:
-        # Set a HTTP POST request to the bank's /authorise API endpoint
-        response = requests.post(
-            f"{_bank_base_url(bank_code)}/authorise",
-            json=payload,
-            headers=headers,
-            timeout=_DEFAULT_TIMEOUT,
+        response = requests.request(
+            method, url + path,
+            headers={"X-Card-Network-Api-Key": api_key},
+            json=payload, timeout=(3, 20), allow_redirects=False,
         )
-    except RequestException:
-        # A timeout or connection failure must not be read as a decline, the
-        # bank may still have processed the payment. Resolve these with
-        # check_authorisation rather than assuming the payment failed.
-        return BankResponse(False, "The bank could not be reached. Please try again.")
-
-    if response.status_code == 401:
-        return BankResponse(False, "The gateway is not authorised to contact this bank.")
-
+    except requests.RequestException:
+        return BankResponse(False, "The card network result is unknown. Check status before retrying.")
+    if response.status_code != 200:
+        return BankResponse(False, "The card network could not confirm the authorisation.")
     try:
         body = response.json()
     except ValueError:
-        return BankResponse(False, "The bank returned an unreadable response.")
-
-    if response.status_code != 200:
-        return BankResponse(False, body.get("message", "The bank rejected the request."))
-
-    decision = body.get("decision")
-    signature_valid = bool(decision) and verify_signature(
-        transaction_ref=transaction_ref,
-        amount=amount,
-        currency=currency,
-        decision=decision,
-        signature=body.get("signature", ""),
-    )
-
-    if not signature_valid:
-        return BankResponse(
-            False,
-            "The bank response failed integrity verification and was not accepted.",
-            decision=decision,
-            decline_reason=body.get("decline_reason"),
-            authorisation_id=body.get("authorisation_id"),
-            signature_valid=False,
-        )
-
+        return BankResponse(False, "The card network returned an unreadable response.")
+    if not isinstance(body, dict):
+        return BankResponse(False, "The card network returned an invalid response.")
+    supplied = body.pop("signature", None)
+    encoded = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    expected = hmac.new(signing_key.encode(), encoded.encode(), hashlib.sha256).hexdigest()
+    if not isinstance(supplied, str) or not hmac.compare_digest(expected.encode(), supplied.encode()):
+        return BankResponse(False, "The card network response failed integrity verification.")
+    if (body.get("transaction_ref") != transaction_ref
+            or body.get("decision") not in ("approved", "declined")
+            or body.get("bank_code") not in ("BANKA", "BANKB", "BANKC")
+            or type(body.get("authorisation_id")) is not int
+            or body["authorisation_id"] <= 0
+            or (body.get("decline_reason") is not None and not isinstance(body["decline_reason"], str))):
+        return BankResponse(False, "The card network response does not match this payment.")
+    if payload is not None and (body.get("amount") != payload["amount"] or body.get("currency") != payload["currency"]):
+        return BankResponse(False, "The card network response does not match the payment amount or currency.")
     return BankResponse(
-        True,
-        body.get("message", ""),
-        decision=decision,
-        decline_reason=body.get("decline_reason"),
-        authorisation_id=body.get("authorisation_id"),
-        signature_valid=True,
+        True, "Payment approved." if body["decision"] == "approved" else "Payment declined.",
+        decision=body["decision"], decline_reason=body.get("decline_reason"),
+        authorisation_id=body["authorisation_id"], signature_valid=True, bank_code=body["bank_code"],
     )
-    '''
-
-    return BankResponse(True, "Payment approved.", decision="approved", signature_valid=True)  # Mock return true (Comment out for real transaction)
-    
 
 
-def check_authorisation(
-    transaction_ref: str,
-    *,
-    bank_code: str | None = None,
-    api_key: str | None = None,
-) -> BankResponse:
-    """Ask the bank what it recorded for a transaction.
-
-    Used to resolve a payment whose response was lost, so a timeout does not
-    have to be guessed at.
-    """
+def request_authorisation(*, account_number: str, transaction_ref: str,
+                          idempotency_key: str, amount: Decimal, currency: str = "SGD") -> BankResponse:
+    """Send the saved card PAN to the network, which chooses the issuing bank."""
     try:
-        response = requests.get(
-            f"{_bank_base_url(bank_code)}/authorisation/{transaction_ref}",
-            headers=_credentials(bank_code, api_key),
-            timeout=_DEFAULT_TIMEOUT,
-        )
-    except RequestException:
-        return BankResponse(False, "The bank could not be reached. Please try again.")
+        value = Decimal(str(amount))
+        if not value.is_finite() or value <= 0 or value > Decimal("999999.99"):
+            raise ValueError
+        rounded = value.quantize(Decimal("0.01"))
+        if value != rounded:
+            raise ValueError
+    except (ValueError, InvalidOperation):
+        return BankResponse(False, "A valid payment amount is required.")
+    return _call("POST", "/authorise", transaction_ref=transaction_ref, payload={
+        "card_number": account_number, "transaction_ref": transaction_ref,
+        # Merchant idempotency keys are not globally unique; transaction refs are.
+        "idempotency_key": hashlib.sha256(f"{transaction_ref}:{idempotency_key}".encode()).hexdigest(),
+        "amount": format(rounded, ".2f"), "currency": currency,
+    })
 
-    if response.status_code == 404:
-        return BankResponse(False, "The bank has no record of that transaction.")
-    if response.status_code != 200:
-        return BankResponse(False, "The bank could not return that authorisation.")
 
-    try:
-        body = response.json()
-    except ValueError:
-        return BankResponse(False, "The bank returned an unreadable response.")
-
-    decision = body.get("decision")
-    signature_valid = bool(decision) and verify_signature(
-        transaction_ref=body.get("transaction_ref", transaction_ref),
-        amount=Decimal(str(body.get("amount", "0"))),
-        currency=body.get("currency", "SGD"),
-        decision=decision,
-        signature=body.get("signature", ""),
-    )
-
-    if not signature_valid:
-        return BankResponse(
-            False,
-            "The bank response failed integrity verification and was not accepted.",
-            decision=decision,
-            decline_reason=body.get("decline_reason"),
-            authorisation_id=body.get("authorisation_id"),
-            signature_valid=False,
-        )
-
-    return BankResponse(
-        True,
-        "Authorisation retrieved.",
-        decision=decision,
-        decline_reason=body.get("decline_reason"),
-        authorisation_id=body.get("authorisation_id"),
-        signature_valid=True,
-    )
+def check_authorisation(transaction_ref: str) -> BankResponse:
+    """Resolve a lost response through the network's durable routing journal."""
+    if not isinstance(transaction_ref, str) or not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", transaction_ref):
+        return BankResponse(False, "A valid transaction reference is required.")
+    return _call("GET", f"/authorisation/{transaction_ref}", transaction_ref=transaction_ref)
