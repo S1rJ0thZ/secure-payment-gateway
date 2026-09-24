@@ -1,3 +1,7 @@
+# Payment control
+#
+# File name: payment_control.py
+
 """Payment validation, card vaulting, and simulated card authorisation.
 
 Fraud evaluation is deliberately not invoked here. It is a later pipeline stage,
@@ -8,11 +12,14 @@ import hashlib
 import hmac
 import os
 import secrets
+import base64
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from cryptography.fernet import Fernet, InvalidToken
+# from cryptography.fernet import Fernet, InvalidToken
+from control.encryption import CardVaultEncryption
+from cryptography.exceptions import InvalidTag
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -23,6 +30,9 @@ from entity.payment_method import PaymentMethod
 from entity.transaction import Transaction
 
 
+
+# Payment result datatype
+#   @dataclass(frozen=True) --> Immutable datatype
 @dataclass(frozen=True)
 class PaymentResult:
     success: bool
@@ -31,40 +41,120 @@ class PaymentResult:
     transaction: Transaction | None = None
 
 
+
+
+# Private Helper Methods
+
+# Ensure only digits are in the input card number
 def _digits(value: str | None) -> str:
+    # Join the elements in a string with no chars in between    --> "".join(iterable)
+    #   * If character is a digit 
     return "".join(character for character in (value or "") if character.isdigit())
 
 
+# Luhn algorithm validator
 def _luhn_is_valid(pan: str) -> bool:
+    # If length of PAN not between 13 and 19    --> Return false (invalid luhn number)
     if not 13 <= len(pan) <= 19:
         return False
+    
     total = 0
+    # Enumerate each chracter
     for position, character in enumerate(reversed(pan)):
         digit = int(character)
         if position % 2:
             digit *= 2
-            digit -= 9 if digit > 9 else 0
+            digit -= 9 if digit > 9 else 0      # If digit is double digit  --> minus 9,    if digit is single digit    --> don't minus
+
+        # Sum all digits
         total += digit
-    return total % 10 == 0
+    
+    return total % 10 == 0  # Must be able to perfectly divide by 10 (no remainder) for card to be valid
 
 
+
+
+# Encryption / Decryption and Hashing
+# Load key and initialize cryptography class object
+def _vault_cipher() -> CardVaultEncryption:
+    # Get key from .env file and decode from base64 (ascii safe) format to raw bytes
+    key = os.getenv("CARD_VAULT_KEY", "").strip()
+
+    if not key:
+        raise RuntimeError("CARD_VAULT_KEY is not configured.")
+
+    try:
+        # Base64 decode the key
+        raw_key_bytes = base64.b64decode(key)
+    
+        return CardVaultEncryption(raw_key_bytes)  # Initialize class with key inside
+    
+    except (ValueError, TypeError) as exc:
+        raise RuntimeError("CARD_VAULT_KEY must be a valid 32-byte key.") from exc          # Handle exception properly later
+
+
+# Create a fingerprint for the pan
+def _pan_fingerprint(pan: str) -> str:
+    secret = os.getenv("CARD_VAULT_FINGERPRINT_KEY", "").encode("utf-8")
+    if not secret:
+        raise RuntimeError("CARD_VAULT_FINGERPRINT_KEY is not configured.")
+    return hmac.new(secret, pan.encode("ascii"), hashlib.sha256).hexdigest()
+
+
+# Check card expiry 
+def _vault_card_is_expired(record: CustomerCardVault) -> bool:
+    now = datetime.now(UTC)
+    return (record.exp_year, record.exp_month) < (now.year, now.month)
+
+
+
+
+# Callable Functions / Methods
+# - Card Validation
+#   * validate_card_payload()
+#   * card_brand()
+# 
+# - Card Encryption / Decryption
+#   * vault_card()
+#   * decrypt_vaulted_card()
+#   * list_active_vault_cards()
+#   * get_active_vault_card()
+#   * disable_vault_card()
+#   * active_card_method()
+#
+# - Payment Authorisation
+#   * authorise_card_payment()
+#   * authorise_vaulted_card_payment()
+
+
+# Card Validation
+
+# Validate the card payload
 def validate_card_payload(
     *, card_number: str | None, exp_month: str | int | None, exp_year: str | int | None, cvc: str | None
 ) -> tuple[bool, str, dict[str, int | str] | None]:
-    """Validate syntax only. CVC is never persisted or returned."""
-    pan = _digits(card_number)
-    cvc_digits = (cvc or "").strip()
+    """
+    Validate syntax only. CVC is never persisted or returned.
+    
+    Return: (validity, error_message, card_details_dict)
+    """
+    # Define variables
+    pan = _digits(card_number)      # Ensure card is all numbers
+
+    cvc_digits = (cvc or "").strip()    # Remove whitespaces in cvc
+
     try:
-        month = int(str(exp_month))
-        year = int(str(exp_year))
+        month = int(str(exp_month))     # Convert month string to integer
+        year = int(str(exp_year))       # Convert year string to integer
+        # Ensure year can accept double digit input as well 
         if year < 100:
             year += 2000
     except (TypeError, ValueError):
         return False, "Enter a valid expiry date.", None
 
-    today = datetime.now(UTC)
+    today = datetime.now(UTC)       # Get today's date
 
-    # Check luhn
+    # Check luhn algorithm for valid card number
     if not _luhn_is_valid(pan):
         return False, "Enter a valid card number.", None
 
@@ -73,38 +163,34 @@ def validate_card_payload(
         return False, "Enter a card that has not expired.", None
 
     # Check the length of the cvc
-    if not cvc_digits.isdigit() or len(cvc_digits) not in {3, 4}:
+    if not cvc_digits.isdigit() or len(cvc_digits) not in {3, 4}:       # {} here creates a set NOT a dictionary
         return False, "Enter a valid security code.", None
+    
     return True, "", {"pan": pan, "month": month, "year": year}
 
 
+# Find card network provider
 def card_brand(pan: str) -> str:
+    # If card starts with 4 --> Visa
     if pan.startswith("4"):
         return "visa"
+
+    # If card length > 2 and first 2 digits between 51 and 55   --> Master
     if len(pan) >= 2 and 51 <= int(pan[:2]) <= 55:
         return "mastercard"
+
+    # If card starts with 34 or 37  --> Amex
     if pan.startswith(("34", "37")):
         return "amex"
+    
     return "card"
 
 
-def _vault_cipher() -> Fernet:
-    raw_key = os.getenv("CARD_VAULT_KEY", "").encode("ascii")
-    if not raw_key:
-        raise RuntimeError("CARD_VAULT_KEY is not configured.")
-    try:
-        return Fernet(raw_key)
-    except (ValueError, TypeError) as exc:
-        raise RuntimeError("CARD_VAULT_KEY must be a Fernet-compatible 32-byte key.") from exc
 
 
-def _pan_fingerprint(pan: str) -> str:
-    secret = os.getenv("CARD_VAULT_FINGERPRINT_KEY", "").encode("utf-8")
-    if not secret:
-        raise RuntimeError("CARD_VAULT_FINGERPRINT_KEY is not configured.")
-    return hmac.new(secret, pan.encode("ascii"), hashlib.sha256).hexdigest()
+# Card Encryption / Decryption
 
-
+# Vault the card
 def vault_card(
     *, customer_id: int, pan: str, exp_month: int, exp_year: int
 ) -> CustomerCardVault:
@@ -129,7 +215,7 @@ def vault_card(
     record = CustomerCardVault(
         token_id=f"card_{secrets.token_urlsafe(24)}",
         customer_id=customer_id,
-        encrypted_pan=_vault_cipher().encrypt(pan.encode("ascii")).decode("ascii"),
+        encrypted_pan=_vault_cipher().encrypt_pan(pan),     # Encrypt and store the PAN
         pan_fingerprint=fingerprint,
         card_network=card_brand(pan),
         last_four_digits=pan[-4:],
@@ -142,18 +228,19 @@ def vault_card(
     return record
 
 
+# Decrypt PAN (from vault)
 def decrypt_vaulted_pan(record: CustomerCardVault) -> str:
     try:
-        return _vault_cipher().decrypt(record.encrypted_pan.encode("ascii")).decode("ascii")
-    except (InvalidToken, UnicodeDecodeError) as exc:
+        # Steps:
+        #   1) Check the validity of the Galois Tag
+        #   2) Decrypt to retrieve the PAN
+        return _vault_cipher().decrypt_pan(record.encrypted_pan)
+    
+    except (InvalidTag, UnicodeDecodeError) as exc:
         raise RuntimeError("The stored payment method cannot be decrypted.") from exc
 
 
-def _vault_card_is_expired(record: CustomerCardVault) -> bool:
-    now = datetime.now(UTC)
-    return (record.exp_year, record.exp_month) < (now.year, now.month)
-
-
+# List all active cards
 def list_active_vault_cards(customer_id: int) -> list[CustomerCardVault]:
     """Return only usable saved cards for the authenticated customer."""
     records = list(
@@ -169,6 +256,7 @@ def list_active_vault_cards(customer_id: int) -> list[CustomerCardVault]:
     return [record for record in records if not _vault_card_is_expired(record)]
 
 
+# Retrieve active card from the vault
 def get_active_vault_card(
     *, customer_id: int, token_id: str | None
 ) -> CustomerCardVault | None:
@@ -189,6 +277,7 @@ def get_active_vault_card(
     return record
 
 
+# Disable a vaulted card
 def disable_vault_card(*, customer_id: int, token_id: str) -> bool:
     """Disable a saved card owned by this customer without deleting its record."""
     record = get_active_vault_card(customer_id=customer_id, token_id=token_id)
@@ -203,6 +292,7 @@ def disable_vault_card(*, customer_id: int, token_id: str) -> bool:
         return False
 
 
+# Get active card method (Check if the card payments are enabled)
 def active_card_method() -> PaymentMethod | None:
     return db.session.scalar(
         select(PaymentMethod)
@@ -214,6 +304,11 @@ def active_card_method() -> PaymentMethod | None:
     )
 
 
+
+
+# Payment Authorisation
+
+# Send authorisation request to the bank (with plaintext PAN)
 def authorise_card_payment(
     *, transaction: Transaction, customer_id: int, pan: str, payment_method: PaymentMethod
 ) -> PaymentResult:
@@ -280,6 +375,11 @@ def authorise_card_payment(
     return PaymentResult(transaction.status == "approved", transaction.status, message, transaction)
 
 
+# Send card that is already saved in vault
+#   Workflow:
+#       1) Find saved card payments
+#       2) Decrypt the saved card
+#       3) Send the payment details to the bank (ie. Call authorise_card_payment() )
 def authorise_vaulted_card_payment(
     *,
     transaction: Transaction,
