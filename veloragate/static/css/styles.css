@@ -360,11 +360,6 @@ textarea.input { min-height: 94px; resize: vertical; }
 .profile-meta { display: grid; gap: 11px; text-align: left; }
 .profile-meta-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 11px; }
 
-.request-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(320px, .8fr); gap: 20px; }
-.request-preview { min-height: 100%; padding: 24px; color: #fff; background: linear-gradient(145deg, #0d1728, #142746); }
-.request-preview .status-badge { margin-bottom: 22px; }
-.request-amount { font-size: 38px; font-weight: 800; letter-spacing: -.05em; margin: 18px 0; }
-.payment-link-box { padding: 12px; border: 1px solid rgba(255,255,255,.1); border-radius: 9px; background: rgba(255,255,255,.045); color: #c6d1e0; font-size: 10px; word-break: break-all; }
 
 .credential-box { padding: 18px; border: 1px solid var(--border); border-radius: 10px; background: #fafbfd; }
 .credential-box + .credential-box { margin-top: 12px; }
@@ -452,7 +447,7 @@ textarea.input { min-height: 94px; resize: vertical; }
   :root { --sidebar-w: 224px; }
   .workspace { padding: 24px; }
   .metrics-grid { grid-template-columns: repeat(2,1fr); }
-  .dashboard-grid, .payment-layout, .request-layout, .report-builder { grid-template-columns: 1fr; }
+  .dashboard-grid, .payment-layout, .report-builder { grid-template-columns: 1fr; }
   .order-summary { position: static; }
   .profile-grid { grid-template-columns: 1fr; }
   .auth-shell { grid-template-columns: .9fr 1.1fr; }

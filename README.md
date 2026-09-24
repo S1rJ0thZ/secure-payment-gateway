@@ -13,7 +13,7 @@ python -m venv .venv
 ```
 
 Copy `veloragate/.env.example` to `veloragate/.env`, configure the database and
-service credentials, and run `tools/schema_payments.sql` once in the Aiven Query
+service credentials, and run `tools (internal)/schema_payments.sql` once in the Aiven Query
 Editor after the existing user, merchant and customer tables exist.
 
 Start VeloraGate from the repository root:
@@ -38,7 +38,7 @@ The application will no longer apply MySQL-specific TLS connection arguments to 
 ## Simulated banks
 
 The three simulated bank databases are provisioned from
-`tools/setup_simulated_banks.sql`. That script drops and recreates
+`tools (internal)/setup_simulated_banks.sql`. That script drops and recreates
 `simulated_bank_a`, `simulated_bank_b` and `simulated_bank_c`, creates all four
 bank tables in each schema, and inserts the demo bank/customer/account data. No
 Python seed scripts are required.
@@ -49,7 +49,7 @@ Demo bank API credentials are:
 - Bank B: `BANKB` / `bankb-demo-key` / port `5002`
 - Bank C: `BANKC` / `bankc-demo-key` / port `5003`
 
-After running `tools/setup_simulated_banks.sql` in MySQL Workbench, start each
+After running `tools (internal)/setup_simulated_banks.sql` in MySQL Workbench, start each
 service from the repository root in a separate terminal:
 
 ```powershell
@@ -59,6 +59,16 @@ service from the repository root in a separate terminal:
 ```
 
 Each bank's `.env` points it to its own Aiven schema.
+
+Each simulated-bank database represents exactly one bank. Its singleton
+`simulated_bank_details` row is keyed by `bank_code` (`BANKA`, `BANKB` or
+`BANKC`). Customer, account and authorisation rows therefore do not contain a
+redundant `bank_id`. Existing older schemas can be upgraded without resetting
+data by running:
+
+```powershell
+.\.venv\Scripts\python.exe ".\tools (internal)\migrate_remove_bank_id.py"
+```
 
 ## Structure
 
@@ -91,24 +101,63 @@ portal's **Manage Payment Methods** screen; the gateway stores no CVC and stores
 only an encrypted PAN plus an internal token. The current MVP omits fraud
 evaluation and rules by design.
 
-Start the selected simulated bank separately after running
-`tools/setup_simulated_banks.sql`. For an existing bank database that predates
-the card hash column, run `tools/schema_bank_card_hash_migration.sql` first. The
+Start all three simulated banks and the external card network before confirming
+payments. Follow [the card-network setup guide](card_network/README.md) to add the
+missing card-hash column and demo mappings without resetting bank data. The Bank A
 approval test card is `4242 4242 4242 4242`, with any future expiry and any
-3-digit CVC. It is a demo identifier only; never enter a real card.
+3-digit CVC. The guide also lists Bank B and C cards. Use demo cards only.
 
-If the gateway's `BANK_API_KEY` is lost or rejected, preserve the demonstration
-accounts and authorisation history by rotating just that bank's credential from
-the repository root:
-
-```powershell
-.\.venv\Scripts\python.exe .\tools\rotate_bank_api_key.py --bank a --bank-code BANKA
-```
-
-Copy the one-time `BANK_API_KEY` output into `veloragate/.env` and restart
-VeloraGate. Change `--bank` and `--bank-code` together for Bank B or C. Do not
-rerun bank setup merely to recover an existing API key.
+Bank API credentials now belong in `card_network/.env`, under `BANK_A_API_KEY`,
+`BANK_B_API_KEY` and `BANK_C_API_KEY`. If a bank credential is rotated, update its
+network setting and restart the network. VeloraGate has separate
+`CARD_NETWORK_API_KEY` and `CARD_NETWORK_SIGNING_KEY` settings that must match the
+network. Do not rerun the destructive bank setup SQL to recover an API key.
 
 Audit records form an HMAC-SHA-256 chain using a purpose-derived key based on
 `SECRET_KEY`. Keep `veloragate/.env`'s `SECRET_KEY` stable and backed up securely:
 replacing it also prevents existing audit hashes from being verified.
+
+Merchants add their settlement account from **Settlement Account** in the portal.
+VeloraGate asks the card-network service to verify the selected bank, account
+number and holder name before saving it. The database stores an encrypted account
+number, a keyed fingerprint and the masked last four digits. Generating or
+rotating merchant API credentials is blocked until a verified default settlement
+account exists; credentials that already exist are not revoked.
+
+For an existing gateway database, create the account table and local vault keys:
+
+```powershell
+.\.venv\Scripts\python.exe ".\tools (internal)\migrate_merchant_bank_accounts.py" --apply
+```
+
+
+## External card network
+
+VeloraGate now sends authorisation and status requests through the standalone
+`card_network` service (port 5004). Bank credentials and demo prefix routing live
+in `card_network/.env`; VeloraGate holds only its network credentials. The previous
+hardcoded checkout approval has been removed. All three banks check funds and
+return signed decisions without deducting or reserving balances.
+
+See [card_network/README.md](card_network/README.md) for the non-destructive setup,
+five-app startup commands, demo cards and HTTP integration tests. Run
+`tools (internal)/setup_card_network.py --prepare-banks` after a fresh bank reset
+SQL installation to associate the demo cards with existing accounts.
+
+## Settlement metadata
+
+The gateway `transactions` table keeps authorisation `status` separate from
+`settlement_status` (`not_started`, `pending`, `settled`, `failed`). It also stores
+nullable `settlement_ref`, `settled_at` and `settlement_failure_code` fields.
+New and migrated payments default to `not_started`; authorisation does not change
+these fields. A settlement service is not implemented yet.
+
+For an existing gateway database, apply the additive migration from the repository
+root (or omit `--apply` to inspect only):
+
+```powershell
+.\.venv\Scripts\python.exe ".\tools (internal)\migrate_settlement_fields.py" --apply
+```
+
+The migration preserves transaction records and can be rerun safely. Fresh
+installations include the fields in `tools (internal)/schema_payments.sql`.
