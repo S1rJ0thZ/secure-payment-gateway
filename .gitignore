@@ -6,3 +6,5 @@ venv/
 instance/
 .DS_Store
 simulated_bank/env.txt
+machine_learning/data/fraudTest.csv
+machine_learning/data/fraudTrain.csv
