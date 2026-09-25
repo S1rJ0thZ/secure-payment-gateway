@@ -46,8 +46,6 @@ print("# =========================================================")
 columns_to_drop = [
     "Unnamed: 0",   # CSV row index only; does not contain useful transaction information
 
-    "cc_num",       # Unique card number; may cause the model to memorise specific cards/customers
-
     "first",        # Customer first name is not relevant for fraud prediction
     "last",         # Customer last name is not relevant for fraud prediction
     "gender",       # Not necessary for fraud prediction and may introduce demographic bias
@@ -194,22 +192,32 @@ print("\n# =========================================================")
 print("# 13. FEATURE ENGINEERING - TRANSACTION TIME")
 print("# =========================================================")
 
+print("\nBEFORE:")
+print(train_df.head(1))
+
 for df in [train_df, test_df]:
     df["hour"] = df["trans_date_trans_time"].dt.hour
+    df["minute"] = df["trans_date_trans_time"].dt.minute
+    df["second"] = df["trans_date_trans_time"].dt.second
+
+    # Monday = 0, Tuesday = 1, ..., Sunday = 6
     df["day_of_week"] = df["trans_date_trans_time"].dt.dayofweek
+
+    # January = 1, ..., December = 12
     df["month"] = df["trans_date_trans_time"].dt.month
 
-    # Saturday = 5, Sunday = 6
-    df["is_weekend"] = (
-        df["day_of_week"].isin([5, 6])
-    ).astype(int)
+print("\nAFTER:")
+print(train_df.head(1))
 
-print("Created: hour, day_of_week, month, is_weekend")
+print("\nCreated: hour, minute, second, day_of_week, month")
 
 
 print("\n# =========================================================")
 print("# 14. FEATURE ENGINEERING - CUSTOMER AGE")
 print("# =========================================================")
+
+print("\nBEFORE:")
+print(train_df.head(1))
 
 for df in [train_df, test_df]:
     df["age"] = (
@@ -218,18 +226,152 @@ for df in [train_df, test_df]:
         ).dt.days / 365.25
     ).astype(int)
 
-print("Created: age")
+print("\nAFTER:")
+print(train_df.head(1))
+
+print("\nCreated: age")
 
 
 print("\n# =========================================================")
-print("# 15. VIEW DATA AFTER FEATURE ENGINEERING")
+print("# 15. FEATURE ENGINEERING - TRANSACTION VELOCITY")
 print("# =========================================================")
 
-print("\nDATA AFTER FEATURE ENGINEERING")
+# Save the card number from the original first row for demonstration
+sample_card = train_df.iloc[0]["cc_num"]
+
+print("\nBEFORE:")
+print(train_df.head(1))
+
+for df in [train_df, test_df]:
+
+    # Remember the original row order
+    df["_original_order"] = range(len(df))
+
+    # Temporarily sort by card number and transaction time
+    df.sort_values(
+        ["cc_num", "trans_date_trans_time"],
+        inplace=True
+    )
+
+    # Calculate seconds since the previous transaction
+    # made by the same card
+    df["seconds_since_previous_transaction"] = (
+        df.groupby("cc_num")["trans_date_trans_time"]
+        .diff()
+        .dt.total_seconds()
+        .fillna(-1)
+    )
+
+    # Restore the original dataset order
+    df.sort_values(
+        "_original_order",
+        inplace=True
+    )
+
+    # Remove the temporary ordering column
+    df.drop(
+        columns=["_original_order"],
+        inplace=True
+    )
+
+    # Restore clean index numbers
+    df.reset_index(
+        drop=True,
+        inplace=True
+    )
+
+print("\nCreated: seconds_since_previous_transaction")
+
+print("\nAFTER:")
+print(train_df.head(1))
+
+
+# Show transactions for the same card as the original first row
+sample_transactions = train_df[
+    train_df["cc_num"] == sample_card
+][
+    [
+        "trans_date_trans_time",
+        "cc_num",
+        "category",
+        "amt",
+        "is_fraud",
+        "seconds_since_previous_transaction"
+    ]
+].copy()
+
+sample_transactions.index = range(
+    1,
+    len(sample_transactions) + 1
+)
+
+print("\nALL TRANSACTIONS FOR THE SAME CARD:")
+print(sample_transactions)
+
+print("\n# =========================================================")
+print("# 16. REMOVE TEMPORARY RAW COLUMNS")
+print("# =========================================================")
+
+print("\nBEFORE:")
+print(train_df.head(1))
+
+train_df = train_df.drop(
+    columns=["cc_num", "trans_date_trans_time", "dob"]
+)
+
+test_df = test_df.drop(
+    columns=["cc_num", "trans_date_trans_time", "dob"]
+)
+
+print("\nAFTER:")
+print(train_df.head(1))
+
+print("\nRemoved: cc_num, trans_date_trans_time, dob")
+
+
+print("\n# =========================================================")
+print("# 17. VIEW DATA AFTER FEATURE ENGINEERING")
+print("# =========================================================")
+
+print("\nTRAINING DATA AFTER FEATURE ENGINEERING")
 print(train_df.head())
+
+print("\nTEST DATA AFTER FEATURE ENGINEERING")
+print(test_df.head())
 
 print("\nCOLUMNS AFTER FEATURE ENGINEERING")
 print(train_df.columns.tolist())
 
 print("\nDATA TYPES AFTER FEATURE ENGINEERING")
 print(train_df.dtypes)
+
+print("\n# =========================================================")
+print("# 18. FINAL DATA QUALITY CHECK")
+print("# =========================================================")
+
+print("\nMISSING VALUES - TRAINING DATA")
+print(train_df.isnull().sum())
+
+print("\nMISSING VALUES - TEST DATA")
+print(test_df.isnull().sum())
+
+print("\nDUPLICATE ROWS - TRAINING DATA")
+print(train_df.duplicated().sum())
+
+print("\nDUPLICATE ROWS - TEST DATA")
+print(test_df.duplicated().sum())
+
+print("\nFINAL TRAINING SHAPE")
+print(train_df.shape)
+
+print("\nFINAL TEST SHAPE")
+print(test_df.shape)
+
+print("\nFINAL FRAUD DISTRIBUTION")
+print(train_df["is_fraud"].value_counts())
+
+print("\nFINAL FRAUD PERCENTAGE")
+print(
+    (train_df["is_fraud"].value_counts(normalize=True) * 100)
+    .round(4)
+)
