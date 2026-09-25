@@ -1251,7 +1251,17 @@ final_models = {
 
 final_results = []
 
-for model_name, model in final_models.items():
+total_models = len(final_models)
+
+for model_number, (model_name, model) in enumerate(
+    final_models.items(),
+    start=1
+):
+
+    print(
+        f"\nEvaluating {model_number}/{total_models}: "
+        f"{model_name}..."
+    )
 
     predictions = model.predict(
         X_final_test
@@ -1303,6 +1313,11 @@ for model_name, model in final_models.items():
             "False Negatives": fn,
             "True Positives": tp
         }
+    )
+
+    print(
+        f"Completed {model_number}/{total_models}: "
+        f"{model_name}"
     )
 
 
