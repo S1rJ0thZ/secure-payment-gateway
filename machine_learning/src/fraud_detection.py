@@ -159,36 +159,37 @@ print(
 
 
 print("\n# =========================================================")
-print("# 10. ANALYSE MERCHANT CATEGORIES")
+print("# 10. ANALYSE MERCHANT CATEGORIES AND FRAUD RATES")
 print("# =========================================================")
 
-print(train_df["category"].value_counts())
-
-
-print("\n# =========================================================")
-print("# 11. CHECK FRAUD RATE BY CATEGORY")
-print("# =========================================================")
-
-category_fraud = (
+category_analysis = (
     train_df
     .groupby("category")["is_fraud"]
-    .agg(["count", "sum", "mean"])
-)
-
-category_fraud["fraud_rate_percent"] = (
-    category_fraud["mean"] * 100
-).round(4)
-
-print(
-    category_fraud.sort_values(
-        "fraud_rate_percent",
-        ascending=False
+    .agg(
+        transaction_count="count",
+        fraud_count="sum",
+        fraud_rate="mean"
     )
 )
 
+category_analysis["fraud_rate_percent"] = (
+    category_analysis["fraud_rate"] * 100
+).round(4)
+
+category_analysis = category_analysis.drop(
+    columns=["fraud_rate"]
+)
+
+category_analysis = category_analysis.sort_values(
+    "fraud_rate_percent",
+    ascending=False
+)
+
+print(category_analysis)
+
 
 print("\n# =========================================================")
-print("# 12. ANALYSE TRANSACTION AMOUNTS")
+print("# 11. ANALYSE TRANSACTION AMOUNTS")
 print("# =========================================================")
 
 print("\nTRANSACTION AMOUNT SUMMARY")
@@ -210,7 +211,7 @@ print(
 
 
 print("\n# =========================================================")
-print("# 13. FEATURE ENGINEERING - TRANSACTION TIME")
+print("# 12. FEATURE ENGINEERING - TRANSACTION TIME")
 print("# =========================================================")
 
 print("\nBEFORE:")
@@ -234,7 +235,7 @@ print("\nCreated: hour, minute, second, day_of_week, month")
 
 
 print("\n# =========================================================")
-print("# 14. FEATURE ENGINEERING - CUSTOMER AGE")
+print("# 13. FEATURE ENGINEERING - CUSTOMER AGE")
 print("# =========================================================")
 
 print("\nBEFORE:")
@@ -254,7 +255,7 @@ print("\nCreated: age")
 
 
 print("\n# =========================================================")
-print("# 15. FEATURE ENGINEERING - TRANSACTION VELOCITY")
+print("# 14. FEATURE ENGINEERING - TRANSACTION VELOCITY")
 print("# =========================================================")
 
 # Save the card number from the original first row for demonstration
@@ -330,7 +331,7 @@ print("\nALL TRANSACTIONS FOR THE SAME CARD:")
 print(sample_transactions)
 
 print("\n# =========================================================")
-print("# 16. REMOVE TEMPORARY RAW COLUMNS")
+print("# 15. REMOVE TEMPORARY RAW COLUMNS")
 print("# =========================================================")
 
 print("\nBEFORE:")
@@ -351,7 +352,7 @@ print("\nRemoved: cc_num, trans_date_trans_time, dob")
 
 
 print("\n# =========================================================")
-print("# 17. VIEW DATA AFTER FEATURE ENGINEERING")
+print("# 16. VIEW DATA AFTER FEATURE ENGINEERING")
 print("# =========================================================")
 
 print("\nTRAINING DATA AFTER FEATURE ENGINEERING")
@@ -367,7 +368,7 @@ print("\nDATA TYPES AFTER FEATURE ENGINEERING")
 print(train_df.dtypes)
 
 print("\n# =========================================================")
-print("# 18. FINAL DATA QUALITY CHECK")
+print("# 17. FINAL DATA QUALITY CHECK")
 print("# =========================================================")
 
 print("\nMISSING VALUES - TRAINING DATA")
@@ -390,7 +391,7 @@ print(test_df.shape)
 
 
 print("\n# =========================================================")
-print("# 19. SPLIT TRAIN DATA INTO 70% TRAIN / 30% VALIDATION")
+print("# 18. SPLIT TRAIN DATA INTO 70% TRAIN / 30% VALIDATION")
 print("# =========================================================")
 
 split_index = int(len(train_df) * 0.70)
@@ -446,7 +447,7 @@ print(
 
 
 print("\n# =========================================================")
-print("# 20. PREPARE PREPROCESSING")
+print("# 19. PREPARE PREPROCESSING")
 print("# =========================================================")
 
 categorical_features = [
@@ -493,7 +494,7 @@ print("\nPreprocessing pipeline created successfully.")
 
 
 print("\n# =========================================================")
-print("# 21. TUNE LOGISTIC REGRESSION")
+print("# 20. TUNE LOGISTIC REGRESSION")
 print("# =========================================================")
 
 logistic_c_values = [
@@ -638,7 +639,7 @@ print(
 
 
 print("\n# =========================================================")
-print("# 22. TUNE RANDOM FOREST")
+print("# 21. TUNE RANDOM FOREST")
 print("# =========================================================")
 
 rf_n_estimators = [
@@ -804,7 +805,7 @@ print(
 
 
 print("\n# =========================================================")
-print("# 23. TUNE XGBOOST")
+print("# 22. TUNE XGBOOST")
 print("# =========================================================")
 
 negative_count = (
@@ -1010,7 +1011,7 @@ print(
 
 
 print("\n# =========================================================")
-print("# 24. BEST VALIDATION SETTINGS")
+print("# 23. BEST VALIDATION SETTINGS")
 print("# =========================================================")
 
 best_validation_results = pd.DataFrame(
@@ -1083,7 +1084,7 @@ print(
 
 
 print("\n# =========================================================")
-print("# 25. RETRAIN BEST MODELS USING FULL FRAUD TRAIN DATA")
+print("# 24. RETRAIN BEST MODELS USING FULL FRAUD TRAIN DATA")
 print("# =========================================================")
 
 X_full_train = train_df.drop(
@@ -1214,7 +1215,7 @@ print(best_xgb_settings)
 
 
 print("\n# =========================================================")
-print("# 26. PREPARE FINAL TEST DATA")
+print("# 25. PREPARE FINAL TEST DATA")
 print("# =========================================================")
 
 X_final_test = test_df.drop(
@@ -1239,7 +1240,7 @@ print(
 
 
 print("\n# =========================================================")
-print("# 27. FINAL TEST EVALUATION")
+print("# 26. FINAL TEST EVALUATION")
 print("# =========================================================")
 
 final_models = {
