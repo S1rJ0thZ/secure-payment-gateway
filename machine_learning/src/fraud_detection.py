@@ -1,5 +1,26 @@
 import pandas as pd
 
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+
+from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import RandomForestClassifier
+
+from sklearn.metrics import (
+    classification_report,
+    confusion_matrix,
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    roc_auc_score,
+    average_precision_score
+)
+
+from xgboost import XGBClassifier
+
+
 pd.set_option("display.max_columns", None)
 
 
@@ -375,3 +396,484 @@ print(
     (train_df["is_fraud"].value_counts(normalize=True) * 100)
     .round(4)
 )
+
+print("\n# =========================================================")
+print("# 19. PREPARE FEATURES AND TARGET")
+print("# =========================================================")
+
+X_train = train_df.drop(columns=["is_fraud"])
+y_train = train_df["is_fraud"]
+
+X_test = test_df.drop(columns=["is_fraud"])
+y_test = test_df["is_fraud"]
+
+print("\nX TRAIN SHAPE")
+print(X_train.shape)
+
+print("\nX TEST SHAPE")
+print(X_test.shape)
+
+print("\nY TRAIN DISTRIBUTION")
+print(y_train.value_counts())
+
+print("\nY TEST DISTRIBUTION")
+print(y_test.value_counts())
+
+print("\n# =========================================================")
+print("# 20. PREPARE PREPROCESSING")
+print("# =========================================================")
+
+categorical_features = [
+    "category"
+]
+
+numeric_features = [
+    "amt",
+    "hour",
+    "minute",
+    "second",
+    "day_of_week",
+    "month",
+    "age",
+    "seconds_since_previous_transaction"
+]
+
+preprocessor = ColumnTransformer(
+    transformers=[
+        (
+            "category",
+            OneHotEncoder(
+                handle_unknown="ignore"
+            ),
+            categorical_features
+        ),
+
+        (
+            "numeric",
+            StandardScaler(),
+            numeric_features
+        )
+    ]
+)
+
+print("\nCategorical features:")
+print(categorical_features)
+
+print("\nNumeric features:")
+print(numeric_features)
+
+print("\nPreprocessing pipeline created successfully.")
+print("Category will be one-hot encoded.")
+print("Numeric features will be standardised.")
+
+print("\n# =========================================================")
+print("# 21. LOGISTIC REGRESSION")
+print("# =========================================================")
+
+logistic_model = Pipeline(
+    steps=[
+        (
+            "preprocessor",
+            preprocessor
+        ),
+        (
+            "classifier",
+            LogisticRegression(
+                class_weight="balanced",
+                max_iter=1000,
+                random_state=42
+            )
+        )
+    ]
+)
+
+print("\nTraining Logistic Regression...")
+
+logistic_model.fit(
+    X_train,
+    y_train
+)
+
+print("Training completed.")
+
+logistic_predictions = logistic_model.predict(
+    X_test
+)
+
+logistic_probabilities = logistic_model.predict_proba(
+    X_test
+)[:, 1]
+
+logistic_cm = confusion_matrix(
+    y_test,
+    logistic_predictions
+)
+
+logistic_tn, logistic_fp, logistic_fn, logistic_tp = logistic_cm.ravel()
+
+print("\nLOGISTIC REGRESSION CONFUSION MATRIX")
+print("                         PREDICTED")
+print("                    Legit (0)    Fraud (1)")
+print(
+    f"Actual Legit (0)    {logistic_tn:<12} {logistic_fp:<12}"
+)
+print(
+    f"Actual Fraud (1)    {logistic_fn:<12} {logistic_tp:<12}"
+)
+
+print("\nCONFUSION MATRIX BREAKDOWN")
+print("True Negative  (Correct Legit):", logistic_tn)
+print("False Positive (False Alarm):", logistic_fp)
+print("False Negative (Missed Fraud):", logistic_fn)
+print("True Positive  (Caught Fraud):", logistic_tp)
+
+print("\nLOGISTIC REGRESSION CLASSIFICATION REPORT")
+print(
+    classification_report(
+        y_test,
+        logistic_predictions,
+        digits=4
+    )
+)
+
+logistic_accuracy = accuracy_score(
+    y_test,
+    logistic_predictions
+)
+
+logistic_precision = precision_score(
+    y_test,
+    logistic_predictions
+)
+
+logistic_recall = recall_score(
+    y_test,
+    logistic_predictions
+)
+
+logistic_f1 = f1_score(
+    y_test,
+    logistic_predictions
+)
+
+logistic_roc_auc = roc_auc_score(
+    y_test,
+    logistic_probabilities
+)
+
+logistic_pr_auc = average_precision_score(
+    y_test,
+    logistic_probabilities
+)
+
+print("\nACCURACY:", round(logistic_accuracy, 4))
+print("FRAUD PRECISION:", round(logistic_precision, 4))
+print("FRAUD RECALL:", round(logistic_recall, 4))
+print("FRAUD F1 SCORE:", round(logistic_f1, 4))
+print("ROC-AUC:", round(logistic_roc_auc, 4))
+print("PR-AUC:", round(logistic_pr_auc, 4))
+
+
+print("\n# =========================================================")
+print("# 22. RANDOM FOREST")
+print("# =========================================================")
+
+random_forest_model = Pipeline(
+    steps=[
+        (
+            "preprocessor",
+            preprocessor
+        ),
+        (
+            "classifier",
+            RandomForestClassifier(
+                n_estimators=200,
+                class_weight="balanced",
+                random_state=42,
+                n_jobs=-1
+            )
+        )
+    ]
+)
+
+print("\nTraining Random Forest...")
+
+random_forest_model.fit(
+    X_train,
+    y_train
+)
+
+print("Training completed.")
+
+rf_predictions = random_forest_model.predict(
+    X_test
+)
+
+rf_probabilities = random_forest_model.predict_proba(
+    X_test
+)[:, 1]
+
+rf_cm = confusion_matrix(
+    y_test,
+    rf_predictions
+)
+
+rf_tn, rf_fp, rf_fn, rf_tp = rf_cm.ravel()
+
+print("\nRANDOM FOREST CONFUSION MATRIX")
+print("                         PREDICTED")
+print("                    Legit (0)    Fraud (1)")
+print(
+    f"Actual Legit (0)    {rf_tn:<12} {rf_fp:<12}"
+)
+print(
+    f"Actual Fraud (1)    {rf_fn:<12} {rf_tp:<12}"
+)
+
+print("\nCONFUSION MATRIX BREAKDOWN")
+print("True Negative  (Correct Legit):", rf_tn)
+print("False Positive (False Alarm):", rf_fp)
+print("False Negative (Missed Fraud):", rf_fn)
+print("True Positive  (Caught Fraud):", rf_tp)
+
+print("\nRANDOM FOREST CLASSIFICATION REPORT")
+print(
+    classification_report(
+        y_test,
+        rf_predictions,
+        digits=4
+    )
+)
+
+rf_accuracy = accuracy_score(
+    y_test,
+    rf_predictions
+)
+
+rf_precision = precision_score(
+    y_test,
+    rf_predictions
+)
+
+rf_recall = recall_score(
+    y_test,
+    rf_predictions
+)
+
+rf_f1 = f1_score(
+    y_test,
+    rf_predictions
+)
+
+rf_roc_auc = roc_auc_score(
+    y_test,
+    rf_probabilities
+)
+
+rf_pr_auc = average_precision_score(
+    y_test,
+    rf_probabilities
+)
+
+print("\nACCURACY:", round(rf_accuracy, 4))
+print("FRAUD PRECISION:", round(rf_precision, 4))
+print("FRAUD RECALL:", round(rf_recall, 4))
+print("FRAUD F1 SCORE:", round(rf_f1, 4))
+print("ROC-AUC:", round(rf_roc_auc, 4))
+print("PR-AUC:", round(rf_pr_auc, 4))
+
+
+print("\n# =========================================================")
+print("# 23. XGBOOST")
+print("# =========================================================")
+
+negative_count = (y_train == 0).sum()
+positive_count = (y_train == 1).sum()
+
+scale_pos_weight = (
+    negative_count / positive_count
+)
+
+print("\nLEGITIMATE TRAINING TRANSACTIONS")
+print(negative_count)
+
+print("\nFRAUD TRAINING TRANSACTIONS")
+print(positive_count)
+
+print("\nSCALE POS WEIGHT")
+print(round(scale_pos_weight, 2))
+
+xgboost_model = Pipeline(
+    steps=[
+        (
+            "preprocessor",
+            preprocessor
+        ),
+        (
+            "classifier",
+            XGBClassifier(
+                n_estimators=200,
+                max_depth=6,
+                learning_rate=0.1,
+                scale_pos_weight=scale_pos_weight,
+                eval_metric="logloss",
+                random_state=42,
+                n_jobs=-1
+            )
+        )
+    ]
+)
+
+print("\nTraining XGBoost...")
+
+xgboost_model.fit(
+    X_train,
+    y_train
+)
+
+print("Training completed.")
+
+xgb_predictions = xgboost_model.predict(
+    X_test
+)
+
+xgb_probabilities = xgboost_model.predict_proba(
+    X_test
+)[:, 1]
+
+xgb_cm = confusion_matrix(
+    y_test,
+    xgb_predictions
+)
+
+xgb_tn, xgb_fp, xgb_fn, xgb_tp = xgb_cm.ravel()
+
+print("\nXGBOOST CONFUSION MATRIX")
+print("                         PREDICTED")
+print("                    Legit (0)    Fraud (1)")
+print(
+    f"Actual Legit (0)    {xgb_tn:<12} {xgb_fp:<12}"
+)
+print(
+    f"Actual Fraud (1)    {xgb_fn:<12} {xgb_tp:<12}"
+)
+
+print("\nCONFUSION MATRIX BREAKDOWN")
+print("True Negative  (Correct Legit):", xgb_tn)
+print("False Positive (False Alarm):", xgb_fp)
+print("False Negative (Missed Fraud):", xgb_fn)
+print("True Positive  (Caught Fraud):", xgb_tp)
+
+print("\nXGBOOST CLASSIFICATION REPORT")
+print(
+    classification_report(
+        y_test,
+        xgb_predictions,
+        digits=4
+    )
+)
+
+xgb_accuracy = accuracy_score(
+    y_test,
+    xgb_predictions
+)
+
+xgb_precision = precision_score(
+    y_test,
+    xgb_predictions
+)
+
+xgb_recall = recall_score(
+    y_test,
+    xgb_predictions
+)
+
+xgb_f1 = f1_score(
+    y_test,
+    xgb_predictions
+)
+
+xgb_roc_auc = roc_auc_score(
+    y_test,
+    xgb_probabilities
+)
+
+xgb_pr_auc = average_precision_score(
+    y_test,
+    xgb_probabilities
+)
+
+print("\nACCURACY:", round(xgb_accuracy, 4))
+print("FRAUD PRECISION:", round(xgb_precision, 4))
+print("FRAUD RECALL:", round(xgb_recall, 4))
+print("FRAUD F1 SCORE:", round(xgb_f1, 4))
+print("ROC-AUC:", round(xgb_roc_auc, 4))
+print("PR-AUC:", round(xgb_pr_auc, 4))
+
+
+print("\n# =========================================================")
+print("# 24. COMPARE MODEL PERFORMANCE")
+print("# =========================================================")
+
+model_results = pd.DataFrame(
+    {
+        "Model": [
+            "Logistic Regression",
+            "Random Forest",
+            "XGBoost"
+        ],
+
+        "Accuracy": [
+            logistic_accuracy,
+            rf_accuracy,
+            xgb_accuracy
+        ],
+
+        "Fraud Precision": [
+            logistic_precision,
+            rf_precision,
+            xgb_precision
+        ],
+
+        "Fraud Recall": [
+            logistic_recall,
+            rf_recall,
+            xgb_recall
+        ],
+
+        "Fraud F1": [
+            logistic_f1,
+            rf_f1,
+            xgb_f1
+        ],
+
+        "ROC-AUC": [
+            logistic_roc_auc,
+            rf_roc_auc,
+            xgb_roc_auc
+        ],
+
+        "PR-AUC": [
+            logistic_pr_auc,
+            rf_pr_auc,
+            xgb_pr_auc
+        ],
+
+        "False Positives": [
+            logistic_fp,
+            rf_fp,
+            xgb_fp
+        ],
+
+        "False Negatives": [
+            logistic_fn,
+            rf_fn,
+            xgb_fn
+        ]
+    }
+)
+
+model_results = model_results.round(4)
+
+print("\nMODEL PERFORMANCE COMPARISON")
+print(model_results.to_string(index=False))
