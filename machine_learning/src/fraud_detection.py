@@ -3,9 +3,9 @@ import pandas as pd
 pd.set_option("display.max_columns", None)
 
 
-# =========================================================
-# 1. LOAD DATASETS
-# =========================================================
+print("\n# =========================================================")
+print("# 1. LOAD DATASETS")
+print("# =========================================================")
 
 train_df = pd.read_csv("machine_learning/data/fraudTrain.csv")
 test_df = pd.read_csv("machine_learning/data/fraudTest.csv")
@@ -14,34 +14,34 @@ print("Train shape:", train_df.shape)
 print("Test shape:", test_df.shape)
 
 
-# =========================================================
-# 2. VIEW ORIGINAL DATA
-# =========================================================
+print("\n# =========================================================")
+print("# 2. VIEW ORIGINAL DATA")
+print("# =========================================================")
 
-print("\n===== FIRST 5 TRAINING ROWS =====")
+print("\nFIRST 5 TRAINING ROWS")
 print(train_df.head())
 
-print("\n===== FIRST 5 TEST ROWS =====")
+print("\nFIRST 5 TEST ROWS")
 print(test_df.head())
 
 
-# =========================================================
-# 3. CHECK COLUMNS
-# =========================================================
+print("\n# =========================================================")
+print("# 3. CHECK COLUMNS")
+print("# =========================================================")
 
-print("\n===== TRAIN COLUMNS =====")
+print("\nTRAIN COLUMNS")
 print(train_df.columns.tolist())
 
-print("\n===== TEST COLUMNS =====")
+print("\nTEST COLUMNS")
 print(test_df.columns.tolist())
 
 # Check if both datasets contain exactly the same columns
 print("\nSame columns:", train_df.columns.tolist() == test_df.columns.tolist())
 
 
-# =========================================================
-# 4. DROP IRRELEVANT COLUMNS
-# =========================================================
+print("\n# =========================================================")
+print("# 4. DROP IRRELEVANT COLUMNS")
+print("# =========================================================")
 
 columns_to_drop = [
     "Unnamed: 0",   # CSV row index only; does not contain useful transaction information
@@ -76,18 +76,19 @@ columns_to_drop = [
 train_df = train_df.drop(columns=columns_to_drop)
 test_df = test_df.drop(columns=columns_to_drop)
 
+print("Dropped", len(columns_to_drop), "columns.")
 
-# =========================================================
-# 5. CHECK DATA TYPES BEFORE CONVERSION
-# =========================================================
 
-print("\n===== DATA TYPES BEFORE CONVERSION =====")
+print("\n# =========================================================")
+print("# 5. CHECK DATA TYPES BEFORE CONVERSION")
+print("# =========================================================")
+
 print(train_df.dtypes)
 
 
-# =========================================================
-# 6. CONVERT DATE COLUMNS TO DATETIME
-# =========================================================
+print("\n# =========================================================")
+print("# 6. CONVERT DATE COLUMNS TO DATETIME")
+print("# =========================================================")
 
 train_df["trans_date_trans_time"] = pd.to_datetime(
     train_df["trans_date_trans_time"]
@@ -100,56 +101,54 @@ test_df["trans_date_trans_time"] = pd.to_datetime(
 train_df["dob"] = pd.to_datetime(train_df["dob"])
 test_df["dob"] = pd.to_datetime(test_df["dob"])
 
+print("Date columns converted successfully.")
 
-# =========================================================
-# 7. CHECK DATA TYPES AFTER CONVERSION
-# =========================================================
 
-print("\n===== DATA TYPES AFTER CONVERSION =====")
+print("\n# =========================================================")
+print("# 7. CHECK DATA TYPES AFTER CONVERSION")
+print("# =========================================================")
+
 print(train_df.dtypes)
 
 
-# =========================================================
-# 8. VIEW CLEANED DATA
-# =========================================================
+print("\n# =========================================================")
+print("# 8. VIEW CLEANED DATA")
+print("# =========================================================")
 
-print("\n===== FIRST 5 TRAINING ROWS AFTER DROPPING IRRELEVANT COLUMNS =====")
+print("\nFIRST 5 TRAINING ROWS AFTER DROPPING IRRELEVANT COLUMNS")
 print(train_df.head())
 
-print("\n===== FIRST 5 TEST ROWS AFTER DROPPING IRRELEVANT COLUMNS =====")
+print("\nFIRST 5 TEST ROWS AFTER DROPPING IRRELEVANT COLUMNS")
 print(test_df.head())
 
-print("\n===== REMAINING COLUMNS =====")
+print("\nREMAINING COLUMNS")
 print(train_df.columns.tolist())
 
 
-# =========================================================
-# 9. CHECK FRAUD IMBALANCE
-# =========================================================
+print("\n# =========================================================")
+print("# 9. CHECK FRAUD IMBALANCE")
+print("# =========================================================")
 
-print("\n===== FRAUD DISTRIBUTION =====")
+print("\nFRAUD DISTRIBUTION")
 print(train_df["is_fraud"].value_counts())
 
-print("\n===== FRAUD PERCENTAGE =====")
+print("\nFRAUD PERCENTAGE")
 print(
     (train_df["is_fraud"].value_counts(normalize=True) * 100)
     .round(4)
 )
 
 
-# =========================================================
-# 10. ANALYSE MERCHANT CATEGORIES
-# =========================================================
+print("\n# =========================================================")
+print("# 10. ANALYSE MERCHANT CATEGORIES")
+print("# =========================================================")
 
-print("\n===== CATEGORY COUNTS =====")
 print(train_df["category"].value_counts())
 
 
-# =========================================================
-# 11. CHECK FRAUD RATE BY CATEGORY
-# =========================================================
-
-print("\n===== FRAUD RATE BY CATEGORY =====")
+print("\n# =========================================================")
+print("# 11. CHECK FRAUD RATE BY CATEGORY")
+print("# =========================================================")
 
 category_fraud = (
     train_df
@@ -169,15 +168,14 @@ print(
 )
 
 
-# =========================================================
-# 12. ANALYSE TRANSACTION AMOUNTS
-# =========================================================
+print("\n# =========================================================")
+print("# 12. ANALYSE TRANSACTION AMOUNTS")
+print("# =========================================================")
 
-print("\n===== TRANSACTION AMOUNT SUMMARY =====")
+print("\nTRANSACTION AMOUNT SUMMARY")
 print(train_df["amt"].describe())
 
-print("\n===== AMOUNT BY FRAUD STATUS =====")
-
+print("\nAMOUNT BY FRAUD STATUS")
 print(
     train_df
     .groupby("is_fraud")["amt"]
@@ -192,9 +190,9 @@ print(
 )
 
 
-# =========================================================
-# 13. FEATURE ENGINEERING - TRANSACTION TIME
-# =========================================================
+print("\n# =========================================================")
+print("# 13. FEATURE ENGINEERING - TRANSACTION TIME")
+print("# =========================================================")
 
 for df in [train_df, test_df]:
     df["hour"] = df["trans_date_trans_time"].dt.hour
@@ -206,10 +204,12 @@ for df in [train_df, test_df]:
         df["day_of_week"].isin([5, 6])
     ).astype(int)
 
+print("Created: hour, day_of_week, month, is_weekend")
 
-# =========================================================
-# 14. FEATURE ENGINEERING - CUSTOMER AGE
-# =========================================================
+
+print("\n# =========================================================")
+print("# 14. FEATURE ENGINEERING - CUSTOMER AGE")
+print("# =========================================================")
 
 for df in [train_df, test_df]:
     df["age"] = (
@@ -218,16 +218,18 @@ for df in [train_df, test_df]:
         ).dt.days / 365.25
     ).astype(int)
 
+print("Created: age")
 
-# =========================================================
-# 15. VIEW DATA AFTER FEATURE ENGINEERING
-# =========================================================
 
-print("\n===== DATA AFTER FEATURE ENGINEERING =====")
+print("\n# =========================================================")
+print("# 15. VIEW DATA AFTER FEATURE ENGINEERING")
+print("# =========================================================")
+
+print("\nDATA AFTER FEATURE ENGINEERING")
 print(train_df.head())
 
-print("\n===== COLUMNS AFTER FEATURE ENGINEERING =====")
+print("\nCOLUMNS AFTER FEATURE ENGINEERING")
 print(train_df.columns.tolist())
 
-print("\n===== DATA TYPES AFTER FEATURE ENGINEERING =====")
+print("\nDATA TYPES AFTER FEATURE ENGINEERING")
 print(train_df.dtypes)
