@@ -148,10 +148,10 @@ print("\n# =========================================================")
 print("# 9. CHECK FRAUD IMBALANCE")
 print("# =========================================================")
 
-print("\nFRAUD DISTRIBUTION")
+print("\nFRAUD TRAIN DATA - FRAUD DISTRIBUTION")
 print(train_df["is_fraud"].value_counts())
 
-print("\nFRAUD PERCENTAGE")
+print("\nFRAUD TRAIN DATA - FRAUD PERCENTAGE")
 print(
     (train_df["is_fraud"].value_counts(normalize=True) * 100)
     .round(4)
@@ -388,36 +388,62 @@ print(train_df.shape)
 print("\nFINAL TEST SHAPE")
 print(test_df.shape)
 
-print("\nFINAL FRAUD DISTRIBUTION")
-print(train_df["is_fraud"].value_counts())
 
-print("\nFINAL FRAUD PERCENTAGE")
+print("\n# =========================================================")
+print("# 19. SPLIT TRAIN DATA INTO 70% TRAIN / 30% VALIDATION")
+print("# =========================================================")
+
+split_index = int(len(train_df) * 0.70)
+
+training_df = train_df.iloc[:split_index].copy()
+validation_df = train_df.iloc[split_index:].copy()
+
+
+X_train = training_df.drop(
+    columns=["is_fraud"]
+)
+
+y_train = training_df["is_fraud"]
+
+
+X_validation = validation_df.drop(
+    columns=["is_fraud"]
+)
+
+y_validation = validation_df["is_fraud"]
+
+
+print("\nFULL FRAUD TRAIN DATA")
+print("Rows:", len(train_df))
+
+
+print("\n70% TRAINING SPLIT")
+print("X shape:", X_train.shape)
+print("Y shape:", y_train.shape)
+
+print("\n70% TRAINING SPLIT - FRAUD DISTRIBUTION")
+print(y_train.value_counts())
+
+print("\n70% TRAINING SPLIT - FRAUD PERCENTAGE")
 print(
-    (train_df["is_fraud"].value_counts(normalize=True) * 100)
+    (y_train.value_counts(normalize=True) * 100)
     .round(4)
 )
 
-print("\n# =========================================================")
-print("# 19. PREPARE FEATURES AND TARGET")
-print("# =========================================================")
 
-X_train = train_df.drop(columns=["is_fraud"])
-y_train = train_df["is_fraud"]
+print("\n30% VALIDATION SPLIT")
+print("X shape:", X_validation.shape)
+print("Y shape:", y_validation.shape)
 
-X_test = test_df.drop(columns=["is_fraud"])
-y_test = test_df["is_fraud"]
+print("\n30% VALIDATION SPLIT - FRAUD DISTRIBUTION")
+print(y_validation.value_counts())
 
-print("\nX TRAIN SHAPE")
-print(X_train.shape)
+print("\n30% VALIDATION SPLIT - FRAUD PERCENTAGE")
+print(
+    (y_validation.value_counts(normalize=True) * 100)
+    .round(4)
+)
 
-print("\nX TEST SHAPE")
-print(X_test.shape)
-
-print("\nY TRAIN DISTRIBUTION")
-print(y_train.value_counts())
-
-print("\nY TEST DISTRIBUTION")
-print(y_test.value_counts())
 
 print("\n# =========================================================")
 print("# 20. PREPARE PREPROCESSING")
@@ -438,6 +464,7 @@ numeric_features = [
     "seconds_since_previous_transaction"
 ]
 
+
 preprocessor = ColumnTransformer(
     transformers=[
         (
@@ -447,7 +474,6 @@ preprocessor = ColumnTransformer(
             ),
             categorical_features
         ),
-
         (
             "numeric",
             StandardScaler(),
@@ -456,6 +482,7 @@ preprocessor = ColumnTransformer(
     ]
 )
 
+
 print("\nCategorical features:")
 print(categorical_features)
 
@@ -463,14 +490,615 @@ print("\nNumeric features:")
 print(numeric_features)
 
 print("\nPreprocessing pipeline created successfully.")
-print("Category will be one-hot encoded.")
-print("Numeric features will be standardised.")
+
 
 print("\n# =========================================================")
-print("# 21. LOGISTIC REGRESSION")
+print("# 21. TUNE LOGISTIC REGRESSION")
 print("# =========================================================")
 
-logistic_model = Pipeline(
+logistic_c_values = [
+    0.01,
+    0.1,
+    1.0,
+    10.0,
+    100.0
+]
+
+logistic_tuning_results = []
+
+best_logistic_settings = None
+best_logistic_f1 = -1
+
+
+for c_value in logistic_c_values:
+
+    model = Pipeline(
+        steps=[
+            (
+                "preprocessor",
+                preprocessor
+            ),
+            (
+                "classifier",
+                LogisticRegression(
+                    C=c_value,
+                    class_weight="balanced",
+                    max_iter=1000,
+                    random_state=42
+                )
+            )
+        ]
+    )
+
+    model.fit(
+        X_train,
+        y_train
+    )
+
+    predictions = model.predict(
+        X_validation
+    )
+
+    probabilities = model.predict_proba(
+        X_validation
+    )[:, 1]
+
+
+    cm = confusion_matrix(
+        y_validation,
+        predictions
+    )
+
+    tn, fp, fn, tp = cm.ravel()
+
+
+    accuracy = accuracy_score(
+        y_validation,
+        predictions
+    )
+
+    precision = precision_score(
+        y_validation,
+        predictions,
+        zero_division=0
+    )
+
+    recall = recall_score(
+        y_validation,
+        predictions,
+        zero_division=0
+    )
+
+    f1 = f1_score(
+        y_validation,
+        predictions,
+        zero_division=0
+    )
+
+    roc_auc = roc_auc_score(
+        y_validation,
+        probabilities
+    )
+
+    pr_auc = average_precision_score(
+        y_validation,
+        probabilities
+    )
+
+
+    logistic_tuning_results.append(
+        {
+            "C": c_value,
+            "Accuracy": accuracy,
+            "Fraud Precision": precision,
+            "Fraud Recall": recall,
+            "Fraud F1": f1,
+            "ROC-AUC": roc_auc,
+            "PR-AUC": pr_auc,
+            "False Positives": fp,
+            "False Negatives": fn
+        }
+    )
+
+
+    if f1 > best_logistic_f1:
+
+        best_logistic_f1 = f1
+
+        best_logistic_settings = {
+            "C": c_value
+        }
+
+
+logistic_tuning_results = pd.DataFrame(
+    logistic_tuning_results
+)
+
+
+print("\nLOGISTIC REGRESSION TUNING RESULTS")
+
+print(
+    logistic_tuning_results
+    .sort_values(
+        "Fraud F1",
+        ascending=False
+    )
+    .round(4)
+    .to_string(index=False)
+)
+
+
+print("\nBEST LOGISTIC REGRESSION SETTINGS")
+print(best_logistic_settings)
+
+print(
+    "Best Validation F1:",
+    round(best_logistic_f1, 4)
+)
+
+
+print("\n# =========================================================")
+print("# 22. TUNE RANDOM FOREST")
+print("# =========================================================")
+
+rf_n_estimators = [
+    200,
+    250,
+    400,
+    450,
+    500
+]
+
+rf_max_depths = [
+    None,
+    20
+]
+
+rf_tuning_results = []
+
+best_rf_settings = None
+best_rf_f1 = -1
+
+total_combinations = (
+    len(rf_n_estimators)
+    * len(rf_max_depths)
+)
+
+current_combination = 0
+
+
+for n_estimators in rf_n_estimators:
+
+    for max_depth in rf_max_depths:
+
+        current_combination += 1
+
+        print(
+            f"Testing {current_combination}/{total_combinations} | "
+            f"n_estimators={n_estimators} | "
+            f"max_depth={max_depth}"
+        )
+
+        model = Pipeline(
+            steps=[
+                (
+                    "preprocessor",
+                    preprocessor
+                ),
+                (
+                    "classifier",
+                    RandomForestClassifier(
+                        n_estimators=n_estimators,
+                        max_depth=max_depth,
+                        class_weight="balanced",
+                        random_state=42,
+                        n_jobs=-1
+                    )
+                )
+            ]
+        )
+
+        model.fit(
+            X_train,
+            y_train
+        )
+
+        predictions = model.predict(
+            X_validation
+        )
+
+        probabilities = model.predict_proba(
+            X_validation
+        )[:, 1]
+
+        cm = confusion_matrix(
+            y_validation,
+            predictions
+        )
+
+        tn, fp, fn, tp = cm.ravel()
+
+        accuracy = accuracy_score(
+            y_validation,
+            predictions
+        )
+
+        precision = precision_score(
+            y_validation,
+            predictions,
+            zero_division=0
+        )
+
+        recall = recall_score(
+            y_validation,
+            predictions,
+            zero_division=0
+        )
+
+        f1 = f1_score(
+            y_validation,
+            predictions,
+            zero_division=0
+        )
+
+        roc_auc = roc_auc_score(
+            y_validation,
+            probabilities
+        )
+
+        pr_auc = average_precision_score(
+            y_validation,
+            probabilities
+        )
+
+        rf_tuning_results.append(
+            {
+                "n_estimators": n_estimators,
+                "max_depth": str(max_depth),
+                "Accuracy": accuracy,
+                "Fraud Precision": precision,
+                "Fraud Recall": recall,
+                "Fraud F1": f1,
+                "ROC-AUC": roc_auc,
+                "PR-AUC": pr_auc,
+                "False Positives": fp,
+                "False Negatives": fn
+            }
+        )
+
+        if f1 > best_rf_f1:
+
+            best_rf_f1 = f1
+
+            best_rf_settings = {
+                "n_estimators": n_estimators,
+                "max_depth": max_depth
+            }
+
+
+rf_tuning_results = pd.DataFrame(
+    rf_tuning_results
+)
+
+
+print("\nRANDOM FOREST TUNING RESULTS")
+
+print(
+    rf_tuning_results
+    .sort_values(
+        "Fraud F1",
+        ascending=False
+    )
+    .round(4)
+    .to_string(index=False)
+)
+
+
+print("\nBEST RANDOM FOREST SETTINGS")
+print(best_rf_settings)
+
+print(
+    "Best Validation F1:",
+    round(best_rf_f1, 4)
+)
+
+
+print("\n# =========================================================")
+print("# 23. TUNE XGBOOST")
+print("# =========================================================")
+
+negative_count = (
+    y_train == 0
+).sum()
+
+positive_count = (
+    y_train == 1
+).sum()
+
+balanced_weight = (
+    negative_count
+    / positive_count
+)
+
+
+print(
+    "\nTraining scale_pos_weight:",
+    round(balanced_weight, 2)
+)
+
+
+xgb_n_estimators = [
+    300,
+    350,
+    400,
+    450,
+    500
+]
+
+xgb_max_depths = [
+    4,
+    6,
+    8
+]
+
+xgb_learning_rates = [
+    0.05,
+    0.1
+]
+
+
+xgb_tuning_results = []
+
+best_xgb_settings = None
+best_xgb_f1 = -1
+
+
+total_combinations = (
+    len(xgb_n_estimators)
+    * len(xgb_max_depths)
+    * len(xgb_learning_rates)
+)
+
+current_combination = 0
+
+
+for n_estimators in xgb_n_estimators:
+
+    for max_depth in xgb_max_depths:
+
+        for learning_rate in xgb_learning_rates:
+
+            current_combination += 1
+
+            print(
+                f"Testing {current_combination}/{total_combinations} | "
+                f"n_estimators={n_estimators} | "
+                f"max_depth={max_depth} | "
+                f"learning_rate={learning_rate}"
+            )
+
+            model = Pipeline(
+                steps=[
+                    (
+                        "preprocessor",
+                        preprocessor
+                    ),
+                    (
+                        "classifier",
+                        XGBClassifier(
+                            n_estimators=n_estimators,
+                            max_depth=max_depth,
+                            learning_rate=learning_rate,
+                            scale_pos_weight=balanced_weight,
+                            eval_metric="logloss",
+                            random_state=42,
+                            n_jobs=-1
+                        )
+                    )
+                ]
+            )
+
+            model.fit(
+                X_train,
+                y_train
+            )
+
+            predictions = model.predict(
+                X_validation
+            )
+
+            probabilities = model.predict_proba(
+                X_validation
+            )[:, 1]
+
+
+            cm = confusion_matrix(
+                y_validation,
+                predictions
+            )
+
+            tn, fp, fn, tp = cm.ravel()
+
+
+            accuracy = accuracy_score(
+                y_validation,
+                predictions
+            )
+
+            precision = precision_score(
+                y_validation,
+                predictions,
+                zero_division=0
+            )
+
+            recall = recall_score(
+                y_validation,
+                predictions,
+                zero_division=0
+            )
+
+            f1 = f1_score(
+                y_validation,
+                predictions,
+                zero_division=0
+            )
+
+            roc_auc = roc_auc_score(
+                y_validation,
+                probabilities
+            )
+
+            pr_auc = average_precision_score(
+                y_validation,
+                probabilities
+            )
+
+
+            xgb_tuning_results.append(
+                {
+                    "n_estimators": n_estimators,
+                    "max_depth": max_depth,
+                    "learning_rate": learning_rate,
+                    "Accuracy": accuracy,
+                    "Fraud Precision": precision,
+                    "Fraud Recall": recall,
+                    "Fraud F1": f1,
+                    "ROC-AUC": roc_auc,
+                    "PR-AUC": pr_auc,
+                    "False Positives": fp,
+                    "False Negatives": fn
+                }
+            )
+
+
+            if f1 > best_xgb_f1:
+
+                best_xgb_f1 = f1
+
+                best_xgb_settings = {
+                    "n_estimators": n_estimators,
+                    "max_depth": max_depth,
+                    "learning_rate": learning_rate
+                }
+
+
+xgb_tuning_results = pd.DataFrame(
+    xgb_tuning_results
+)
+
+
+print("\nXGBOOST TUNING RESULTS")
+
+print(
+    xgb_tuning_results
+    .sort_values(
+        "Fraud F1",
+        ascending=False
+    )
+    .round(4)
+    .to_string(index=False)
+)
+
+
+print("\nBEST XGBOOST SETTINGS")
+print(best_xgb_settings)
+
+print(
+    "Best Validation F1:",
+    round(best_xgb_f1, 4)
+)
+
+
+print("\n# =========================================================")
+print("# 24. BEST VALIDATION SETTINGS")
+print("# =========================================================")
+
+best_validation_results = pd.DataFrame(
+    [
+        {
+            "Model": "Logistic Regression",
+            "Best Settings": (
+                "C="
+                + str(
+                    best_logistic_settings["C"]
+                )
+            ),
+            "Validation F1": best_logistic_f1
+        },
+
+        {
+            "Model": "Random Forest",
+            "Best Settings": (
+                "n_estimators="
+                + str(
+                    best_rf_settings[
+                        "n_estimators"
+                    ]
+                )
+                + ", max_depth="
+                + str(
+                    best_rf_settings[
+                        "max_depth"
+                    ]
+                )
+            ),
+            "Validation F1": best_rf_f1
+        },
+
+        {
+            "Model": "XGBoost",
+            "Best Settings": (
+                "n_estimators="
+                + str(
+                    best_xgb_settings[
+                        "n_estimators"
+                    ]
+                )
+                + ", max_depth="
+                + str(
+                    best_xgb_settings[
+                        "max_depth"
+                    ]
+                )
+                + ", learning_rate="
+                + str(
+                    best_xgb_settings[
+                        "learning_rate"
+                    ]
+                )
+            ),
+            "Validation F1": best_xgb_f1
+        }
+    ]
+)
+
+
+print("\nBEST SETTINGS FOUND USING VALIDATION DATA")
+
+print(
+    best_validation_results
+    .round(4)
+    .to_string(index=False)
+)
+
+
+print("\n# =========================================================")
+print("# 25. RETRAIN BEST MODELS USING FULL FRAUD TRAIN DATA")
+print("# =========================================================")
+
+X_full_train = train_df.drop(
+    columns=["is_fraud"]
+)
+
+y_full_train = train_df["is_fraud"]
+
+
+print("\nFULL FRAUD TRAIN DATA FOR FINAL RETRAINING")
+print("X shape:", X_full_train.shape)
+print("Y shape:", y_full_train.shape)
+
+
+final_logistic_model = Pipeline(
     steps=[
         (
             "preprocessor",
@@ -479,6 +1107,7 @@ logistic_model = Pipeline(
         (
             "classifier",
             LogisticRegression(
+                C=best_logistic_settings["C"],
                 class_weight="balanced",
                 max_iter=1000,
                 random_state=42
@@ -487,98 +1116,14 @@ logistic_model = Pipeline(
     ]
 )
 
-print("\nTraining Logistic Regression...")
 
-logistic_model.fit(
-    X_train,
-    y_train
+final_logistic_model.fit(
+    X_full_train,
+    y_full_train
 )
 
-print("Training completed.")
 
-logistic_predictions = logistic_model.predict(
-    X_test
-)
-
-logistic_probabilities = logistic_model.predict_proba(
-    X_test
-)[:, 1]
-
-logistic_cm = confusion_matrix(
-    y_test,
-    logistic_predictions
-)
-
-logistic_tn, logistic_fp, logistic_fn, logistic_tp = logistic_cm.ravel()
-
-print("\nLOGISTIC REGRESSION CONFUSION MATRIX")
-print("                         PREDICTED")
-print("                    Legit (0)    Fraud (1)")
-print(
-    f"Actual Legit (0)    {logistic_tn:<12} {logistic_fp:<12}"
-)
-print(
-    f"Actual Fraud (1)    {logistic_fn:<12} {logistic_tp:<12}"
-)
-
-print("\nCONFUSION MATRIX BREAKDOWN")
-print("True Negative  (Correct Legit):", logistic_tn)
-print("False Positive (False Alarm):", logistic_fp)
-print("False Negative (Missed Fraud):", logistic_fn)
-print("True Positive  (Caught Fraud):", logistic_tp)
-
-print("\nLOGISTIC REGRESSION CLASSIFICATION REPORT")
-print(
-    classification_report(
-        y_test,
-        logistic_predictions,
-        digits=4
-    )
-)
-
-logistic_accuracy = accuracy_score(
-    y_test,
-    logistic_predictions
-)
-
-logistic_precision = precision_score(
-    y_test,
-    logistic_predictions
-)
-
-logistic_recall = recall_score(
-    y_test,
-    logistic_predictions
-)
-
-logistic_f1 = f1_score(
-    y_test,
-    logistic_predictions
-)
-
-logistic_roc_auc = roc_auc_score(
-    y_test,
-    logistic_probabilities
-)
-
-logistic_pr_auc = average_precision_score(
-    y_test,
-    logistic_probabilities
-)
-
-print("\nACCURACY:", round(logistic_accuracy, 4))
-print("FRAUD PRECISION:", round(logistic_precision, 4))
-print("FRAUD RECALL:", round(logistic_recall, 4))
-print("FRAUD F1 SCORE:", round(logistic_f1, 4))
-print("ROC-AUC:", round(logistic_roc_auc, 4))
-print("PR-AUC:", round(logistic_pr_auc, 4))
-
-
-print("\n# =========================================================")
-print("# 22. RANDOM FOREST")
-print("# =========================================================")
-
-random_forest_model = Pipeline(
+final_rf_model = Pipeline(
     steps=[
         (
             "preprocessor",
@@ -587,7 +1132,12 @@ random_forest_model = Pipeline(
         (
             "classifier",
             RandomForestClassifier(
-                n_estimators=200,
+                n_estimators=best_rf_settings[
+                    "n_estimators"
+                ],
+                max_depth=best_rf_settings[
+                    "max_depth"
+                ],
                 class_weight="balanced",
                 random_state=42,
                 n_jobs=-1
@@ -596,114 +1146,28 @@ random_forest_model = Pipeline(
     ]
 )
 
-print("\nTraining Random Forest...")
 
-random_forest_model.fit(
-    X_train,
-    y_train
+final_rf_model.fit(
+    X_full_train,
+    y_full_train
 )
 
-print("Training completed.")
 
-rf_predictions = random_forest_model.predict(
-    X_test
+full_negative_count = (
+    y_full_train == 0
+).sum()
+
+full_positive_count = (
+    y_full_train == 1
+).sum()
+
+full_scale_pos_weight = (
+    full_negative_count
+    / full_positive_count
 )
 
-rf_probabilities = random_forest_model.predict_proba(
-    X_test
-)[:, 1]
 
-rf_cm = confusion_matrix(
-    y_test,
-    rf_predictions
-)
-
-rf_tn, rf_fp, rf_fn, rf_tp = rf_cm.ravel()
-
-print("\nRANDOM FOREST CONFUSION MATRIX")
-print("                         PREDICTED")
-print("                    Legit (0)    Fraud (1)")
-print(
-    f"Actual Legit (0)    {rf_tn:<12} {rf_fp:<12}"
-)
-print(
-    f"Actual Fraud (1)    {rf_fn:<12} {rf_tp:<12}"
-)
-
-print("\nCONFUSION MATRIX BREAKDOWN")
-print("True Negative  (Correct Legit):", rf_tn)
-print("False Positive (False Alarm):", rf_fp)
-print("False Negative (Missed Fraud):", rf_fn)
-print("True Positive  (Caught Fraud):", rf_tp)
-
-print("\nRANDOM FOREST CLASSIFICATION REPORT")
-print(
-    classification_report(
-        y_test,
-        rf_predictions,
-        digits=4
-    )
-)
-
-rf_accuracy = accuracy_score(
-    y_test,
-    rf_predictions
-)
-
-rf_precision = precision_score(
-    y_test,
-    rf_predictions
-)
-
-rf_recall = recall_score(
-    y_test,
-    rf_predictions
-)
-
-rf_f1 = f1_score(
-    y_test,
-    rf_predictions
-)
-
-rf_roc_auc = roc_auc_score(
-    y_test,
-    rf_probabilities
-)
-
-rf_pr_auc = average_precision_score(
-    y_test,
-    rf_probabilities
-)
-
-print("\nACCURACY:", round(rf_accuracy, 4))
-print("FRAUD PRECISION:", round(rf_precision, 4))
-print("FRAUD RECALL:", round(rf_recall, 4))
-print("FRAUD F1 SCORE:", round(rf_f1, 4))
-print("ROC-AUC:", round(rf_roc_auc, 4))
-print("PR-AUC:", round(rf_pr_auc, 4))
-
-
-print("\n# =========================================================")
-print("# 23. XGBOOST")
-print("# =========================================================")
-
-negative_count = (y_train == 0).sum()
-positive_count = (y_train == 1).sum()
-
-scale_pos_weight = (
-    negative_count / positive_count
-)
-
-print("\nLEGITIMATE TRAINING TRANSACTIONS")
-print(negative_count)
-
-print("\nFRAUD TRAINING TRANSACTIONS")
-print(positive_count)
-
-print("\nSCALE POS WEIGHT")
-print(round(scale_pos_weight, 2))
-
-xgboost_model = Pipeline(
+final_xgb_model = Pipeline(
     steps=[
         (
             "preprocessor",
@@ -712,10 +1176,16 @@ xgboost_model = Pipeline(
         (
             "classifier",
             XGBClassifier(
-                n_estimators=200,
-                max_depth=6,
-                learning_rate=0.1,
-                scale_pos_weight=scale_pos_weight,
+                n_estimators=best_xgb_settings[
+                    "n_estimators"
+                ],
+                max_depth=best_xgb_settings[
+                    "max_depth"
+                ],
+                learning_rate=best_xgb_settings[
+                    "learning_rate"
+                ],
+                scale_pos_weight=full_scale_pos_weight,
                 eval_metric="logloss",
                 random_state=42,
                 n_jobs=-1
@@ -724,157 +1194,126 @@ xgboost_model = Pipeline(
     ]
 )
 
-print("\nTraining XGBoost...")
 
-xgboost_model.fit(
-    X_train,
-    y_train
+final_xgb_model.fit(
+    X_full_train,
+    y_full_train
 )
 
-print("Training completed.")
 
-xgb_predictions = xgboost_model.predict(
-    X_test
-)
+print("\nFINAL MODELS RETRAINED SUCCESSFULLY")
 
-xgb_probabilities = xgboost_model.predict_proba(
-    X_test
-)[:, 1]
+print("\nLogistic Regression:")
+print(best_logistic_settings)
 
-xgb_cm = confusion_matrix(
-    y_test,
-    xgb_predictions
-)
+print("\nRandom Forest:")
+print(best_rf_settings)
 
-xgb_tn, xgb_fp, xgb_fn, xgb_tp = xgb_cm.ravel()
-
-print("\nXGBOOST CONFUSION MATRIX")
-print("                         PREDICTED")
-print("                    Legit (0)    Fraud (1)")
-print(
-    f"Actual Legit (0)    {xgb_tn:<12} {xgb_fp:<12}"
-)
-print(
-    f"Actual Fraud (1)    {xgb_fn:<12} {xgb_tp:<12}"
-)
-
-print("\nCONFUSION MATRIX BREAKDOWN")
-print("True Negative  (Correct Legit):", xgb_tn)
-print("False Positive (False Alarm):", xgb_fp)
-print("False Negative (Missed Fraud):", xgb_fn)
-print("True Positive  (Caught Fraud):", xgb_tp)
-
-print("\nXGBOOST CLASSIFICATION REPORT")
-print(
-    classification_report(
-        y_test,
-        xgb_predictions,
-        digits=4
-    )
-)
-
-xgb_accuracy = accuracy_score(
-    y_test,
-    xgb_predictions
-)
-
-xgb_precision = precision_score(
-    y_test,
-    xgb_predictions
-)
-
-xgb_recall = recall_score(
-    y_test,
-    xgb_predictions
-)
-
-xgb_f1 = f1_score(
-    y_test,
-    xgb_predictions
-)
-
-xgb_roc_auc = roc_auc_score(
-    y_test,
-    xgb_probabilities
-)
-
-xgb_pr_auc = average_precision_score(
-    y_test,
-    xgb_probabilities
-)
-
-print("\nACCURACY:", round(xgb_accuracy, 4))
-print("FRAUD PRECISION:", round(xgb_precision, 4))
-print("FRAUD RECALL:", round(xgb_recall, 4))
-print("FRAUD F1 SCORE:", round(xgb_f1, 4))
-print("ROC-AUC:", round(xgb_roc_auc, 4))
-print("PR-AUC:", round(xgb_pr_auc, 4))
+print("\nXGBoost:")
+print(best_xgb_settings)
 
 
 print("\n# =========================================================")
-print("# 24. COMPARE MODEL PERFORMANCE")
+print("# 26. PREPARE FINAL TEST DATA")
 print("# =========================================================")
 
-model_results = pd.DataFrame(
-    {
-        "Model": [
-            "Logistic Regression",
-            "Random Forest",
-            "XGBoost"
-        ],
-
-        "Accuracy": [
-            logistic_accuracy,
-            rf_accuracy,
-            xgb_accuracy
-        ],
-
-        "Fraud Precision": [
-            logistic_precision,
-            rf_precision,
-            xgb_precision
-        ],
-
-        "Fraud Recall": [
-            logistic_recall,
-            rf_recall,
-            xgb_recall
-        ],
-
-        "Fraud F1": [
-            logistic_f1,
-            rf_f1,
-            xgb_f1
-        ],
-
-        "ROC-AUC": [
-            logistic_roc_auc,
-            rf_roc_auc,
-            xgb_roc_auc
-        ],
-
-        "PR-AUC": [
-            logistic_pr_auc,
-            rf_pr_auc,
-            xgb_pr_auc
-        ],
-
-        "False Positives": [
-            logistic_fp,
-            rf_fp,
-            xgb_fp
-        ],
-
-        "False Negatives": [
-            logistic_fn,
-            rf_fn,
-            xgb_fn
-        ]
-    }
+X_final_test = test_df.drop(
+    columns=["is_fraud"]
 )
 
-model_results = model_results.round(4)
+y_final_test = test_df["is_fraud"]
 
-print("\nMODEL PERFORMANCE COMPARISON")
-print(model_results.to_string(index=False))
 
+print("\nFINAL TEST DATA")
+print("X shape:", X_final_test.shape)
+print("Y shape:", y_final_test.shape)
+
+print("\nFINAL TEST FRAUD DISTRIBUTION")
+print(y_final_test.value_counts())
+
+print("\nFINAL TEST FRAUD PERCENTAGE")
+print(
+    (y_final_test.value_counts(normalize=True) * 100)
+    .round(4)
+)
+
+
+print("\n# =========================================================")
+print("# 27. FINAL TEST EVALUATION")
+print("# =========================================================")
+
+final_models = {
+    "Logistic Regression": final_logistic_model,
+    "Random Forest": final_rf_model,
+    "XGBoost": final_xgb_model
+}
+
+final_results = []
+
+for model_name, model in final_models.items():
+
+    predictions = model.predict(
+        X_final_test
+    )
+
+    probabilities = model.predict_proba(
+        X_final_test
+    )[:, 1]
+
+    cm = confusion_matrix(
+        y_final_test,
+        predictions
+    )
+
+    tn, fp, fn, tp = cm.ravel()
+
+    final_results.append(
+        {
+            "Model": model_name,
+            "Accuracy": accuracy_score(
+                y_final_test,
+                predictions
+            ),
+            "Fraud Precision": precision_score(
+                y_final_test,
+                predictions,
+                zero_division=0
+            ),
+            "Fraud Recall": recall_score(
+                y_final_test,
+                predictions,
+                zero_division=0
+            ),
+            "Fraud F1": f1_score(
+                y_final_test,
+                predictions,
+                zero_division=0
+            ),
+            "ROC-AUC": roc_auc_score(
+                y_final_test,
+                probabilities
+            ),
+            "PR-AUC": average_precision_score(
+                y_final_test,
+                probabilities
+            ),
+            "True Negatives": tn,
+            "False Positives": fp,
+            "False Negatives": fn,
+            "True Positives": tp
+        }
+    )
+
+
+final_results = pd.DataFrame(
+    final_results
+)
+
+
+print("\nFINAL TEST RESULTS")
+
+print(
+    final_results
+    .round(4)
+    .to_string(index=False)
+)
