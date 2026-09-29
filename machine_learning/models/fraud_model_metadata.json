@@ -1,0 +1,49 @@
+{
+  "model_name": "XGBoost",
+  "feature_order": [
+    "category",
+    "amt",
+    "hour",
+    "minute",
+    "second",
+    "day_of_week",
+    "month",
+    "age",
+    "seconds_since_previous_transaction"
+  ],
+  "categorical_features": [
+    "category"
+  ],
+  "numeric_features": [
+    "amt",
+    "hour",
+    "minute",
+    "second",
+    "day_of_week",
+    "month",
+    "age",
+    "seconds_since_previous_transaction"
+  ],
+  "known_categories": [
+    "entertainment",
+    "food_dining",
+    "gas_transport",
+    "grocery_net",
+    "grocery_pos",
+    "health_fitness",
+    "home",
+    "kids_pets",
+    "misc_net",
+    "misc_pos",
+    "personal_care",
+    "shopping_net",
+    "shopping_pos",
+    "travel"
+  ],
+  "otp_threshold": 0.5595164895057678,
+  "review_threshold": 0.9684829711914062,
+  "model_version": "fraud-v1",
+  "trained_rows": 1296675,
+  "test_pr_auc": 0.8958059864608932,
+  "test_roc_auc": 0.9979807202904747
+}
