@@ -496,9 +496,14 @@ print(numeric_features)
 print("\nPreprocessing pipeline created successfully.")
 
 
+# =========================================================
+# 20. TUNE LOGISTIC REGRESSION
+# =========================================================
+
 print("\n# =========================================================")
 print("# 20. TUNE LOGISTIC REGRESSION")
 print("# =========================================================")
+
 
 logistic_c_values = [
     0.01,
@@ -508,10 +513,11 @@ logistic_c_values = [
     100.0
 ]
 
+
 logistic_tuning_results = []
 
 best_logistic_settings = None
-best_logistic_f1 = -1
+best_logistic_pr_auc = -1
 
 
 for c_value in logistic_c_values:
@@ -520,7 +526,7 @@ for c_value in logistic_c_values:
         steps=[
             (
                 "preprocessor",
-                preprocessor
+                clone(preprocessor)
             ),
             (
                 "classifier",
@@ -534,14 +540,17 @@ for c_value in logistic_c_values:
         ]
     )
 
+
     model.fit(
         X_train,
         y_train
     )
 
+
     predictions = model.predict(
         X_validation
     )
+
 
     probabilities = model.predict_proba(
         X_validation
@@ -561,11 +570,13 @@ for c_value in logistic_c_values:
         predictions
     )
 
+
     precision = precision_score(
         y_validation,
         predictions,
         zero_division=0
     )
+
 
     recall = recall_score(
         y_validation,
@@ -573,16 +584,19 @@ for c_value in logistic_c_values:
         zero_division=0
     )
 
+
     f1 = f1_score(
         y_validation,
         predictions,
         zero_division=0
     )
 
+
     roc_auc = roc_auc_score(
         y_validation,
         probabilities
     )
+
 
     pr_auc = average_precision_score(
         y_validation,
@@ -605,9 +619,10 @@ for c_value in logistic_c_values:
     )
 
 
-    if f1 > best_logistic_f1:
+    # Select best configuration using PR-AUC
+    if pr_auc > best_logistic_pr_auc:
 
-        best_logistic_f1 = f1
+        best_logistic_pr_auc = pr_auc
 
         best_logistic_settings = {
             "C": c_value
@@ -621,10 +636,11 @@ logistic_tuning_results = pd.DataFrame(
 
 print("\nLOGISTIC REGRESSION TUNING RESULTS")
 
+
 print(
     logistic_tuning_results
     .sort_values(
-        "Fraud F1",
+        "PR-AUC",
         ascending=False
     )
     .round(4)
@@ -633,40 +649,57 @@ print(
 
 
 print("\nBEST LOGISTIC REGRESSION SETTINGS")
+
 print(best_logistic_settings)
 
+
 print(
-    "Best Validation F1:",
-    round(best_logistic_f1, 4)
+    "Best Validation PR-AUC:",
+    round(
+        best_logistic_pr_auc,
+        4
+    )
 )
 
+
+
+# =========================================================
+# 21. TUNE RANDOM FOREST
+# =========================================================
 
 print("\n# =========================================================")
 print("# 21. TUNE RANDOM FOREST")
 print("# =========================================================")
 
+
+# Keep the search relatively small because Random Forest
+# training is computationally expensive on this dataset.
+
 rf_n_estimators = [
-    200,
-    250,
-    400,
-    450,
-    500
+    500,
+    600,
+    700
 ]
+
 
 rf_max_depths = [
     None,
-    20
+    20,
+    30
 ]
+
 
 rf_tuning_results = []
 
 best_rf_settings = None
-best_rf_f1 = -1
+best_rf_pr_auc = -1
+
 
 total_combinations = (
     len(rf_n_estimators)
     * len(rf_max_depths)
 )
+
 
 current_combination = 0
 
@@ -677,17 +710,19 @@ for n_estimators in rf_n_estimators:
 
         current_combination += 1
 
+
         print(
             f"Testing {current_combination}/{total_combinations} | "
             f"n_estimators={n_estimators} | "
             f"max_depth={max_depth}"
         )
 
+
         model = Pipeline(
             steps=[
                 (
                     "preprocessor",
-                    preprocessor
+                    clone(preprocessor)
                 ),
                 (
                     "classifier",
@@ -702,18 +737,22 @@ for n_estimators in rf_n_estimators:
             ]
         )
 
+
         model.fit(
             X_train,
             y_train
         )
 
+
         predictions = model.predict(
             X_validation
         )
 
+
         probabilities = model.predict_proba(
             X_validation
         )[:, 1]
+
 
         cm = confusion_matrix(
             y_validation,
@@ -722,10 +761,12 @@ for n_estimators in rf_n_estimators:
 
         tn, fp, fn, tp = cm.ravel()
 
+
         accuracy = accuracy_score(
             y_validation,
             predictions
         )
+
 
         precision = precision_score(
             y_validation,
@@ -733,11 +774,13 @@ for n_estimators in rf_n_estimators:
             zero_division=0
         )
 
+
         recall = recall_score(
             y_validation,
             predictions,
             zero_division=0
         )
+
 
         f1 = f1_score(
             y_validation,
@@ -745,15 +788,18 @@ for n_estimators in rf_n_estimators:
             zero_division=0
         )
 
+
         roc_auc = roc_auc_score(
             y_validation,
             probabilities
         )
 
+
         pr_auc = average_precision_score(
             y_validation,
             probabilities
         )
+
 
         rf_tuning_results.append(
             {
@@ -770,9 +816,11 @@ for n_estimators in rf_n_estimators:
             }
         )
 
-        if f1 > best_rf_f1:
 
-            best_rf_f1 = f1
+        # Select best configuration using PR-AUC
+        if pr_auc > best_rf_pr_auc:
+
+            best_rf_pr_auc = pr_auc
 
             best_rf_settings = {
                 "n_estimators": n_estimators,
@@ -787,10 +835,11 @@ rf_tuning_results = pd.DataFrame(
 
 print("\nRANDOM FOREST TUNING RESULTS")
 
+
 print(
     rf_tuning_results
     .sort_values(
-        "Fraud F1",
+        "PR-AUC",
         ascending=False
     )
     .round(4)
@@ -799,25 +848,38 @@ print(
 
 
 print("\nBEST RANDOM FOREST SETTINGS")
+
 print(best_rf_settings)
 
+
 print(
-    "Best Validation F1:",
-    round(best_rf_f1, 4)
+    "Best Validation PR-AUC:",
+    round(
+        best_rf_pr_auc,
+        4
+    )
 )
 
+
+
+# =========================================================
+# 22. TUNE XGBOOST
+# =========================================================
 
 print("\n# =========================================================")
 print("# 22. TUNE XGBOOST")
 print("# =========================================================")
 
+
 negative_count = (
     y_train == 0
 ).sum()
 
+
 positive_count = (
     y_train == 1
 ).sum()
+
 
 balanced_weight = (
     negative_count
@@ -827,7 +889,10 @@ balanced_weight = (
 
 print(
     "\nTraining scale_pos_weight:",
-    round(balanced_weight, 2)
+    round(
+        balanced_weight,
+        2
+    )
 )
 
 
@@ -839,11 +904,13 @@ xgb_n_estimators = [
     500
 ]
 
+
 xgb_max_depths = [
     4,
     6,
     8
 ]
+
 
 xgb_learning_rates = [
     0.05,
@@ -854,7 +921,7 @@ xgb_learning_rates = [
 xgb_tuning_results = []
 
 best_xgb_settings = None
-best_xgb_f1 = -1
+best_xgb_pr_auc = -1
 
 
 total_combinations = (
@@ -862,6 +929,7 @@ total_combinations = (
     * len(xgb_max_depths)
     * len(xgb_learning_rates)
 )
+
 
 current_combination = 0
 
@@ -874,6 +942,7 @@ for n_estimators in xgb_n_estimators:
 
             current_combination += 1
 
+
             print(
                 f"Testing {current_combination}/{total_combinations} | "
                 f"n_estimators={n_estimators} | "
@@ -881,11 +950,12 @@ for n_estimators in xgb_n_estimators:
                 f"learning_rate={learning_rate}"
             )
 
+
             model = Pipeline(
                 steps=[
                     (
                         "preprocessor",
-                        preprocessor
+                        clone(preprocessor)
                     ),
                     (
                         "classifier",
@@ -894,7 +964,7 @@ for n_estimators in xgb_n_estimators:
                             max_depth=max_depth,
                             learning_rate=learning_rate,
                             scale_pos_weight=balanced_weight,
-                            eval_metric="logloss",
+                            eval_metric="aucpr",
                             random_state=42,
                             n_jobs=-1
                         )
@@ -902,14 +972,17 @@ for n_estimators in xgb_n_estimators:
                 ]
             )
 
+
             model.fit(
                 X_train,
                 y_train
             )
 
+
             predictions = model.predict(
                 X_validation
             )
+
 
             probabilities = model.predict_proba(
                 X_validation
@@ -929,11 +1002,13 @@ for n_estimators in xgb_n_estimators:
                 predictions
             )
 
+
             precision = precision_score(
                 y_validation,
                 predictions,
                 zero_division=0
             )
+
 
             recall = recall_score(
                 y_validation,
@@ -941,16 +1016,19 @@ for n_estimators in xgb_n_estimators:
                 zero_division=0
             )
 
+
             f1 = f1_score(
                 y_validation,
                 predictions,
                 zero_division=0
             )
 
+
             roc_auc = roc_auc_score(
                 y_validation,
                 probabilities
             )
+
 
             pr_auc = average_precision_score(
                 y_validation,
@@ -975,9 +1053,10 @@ for n_estimators in xgb_n_estimators:
             )
 
 
-            if f1 > best_xgb_f1:
+            # Select best configuration using PR-AUC
+            if pr_auc > best_xgb_pr_auc:
 
-                best_xgb_f1 = f1
+                best_xgb_pr_auc = pr_auc
 
                 best_xgb_settings = {
                     "n_estimators": n_estimators,
@@ -993,10 +1072,11 @@ xgb_tuning_results = pd.DataFrame(
 
 print("\nXGBOOST TUNING RESULTS")
 
+
 print(
     xgb_tuning_results
     .sort_values(
-        "Fraud F1",
+        "PR-AUC",
         ascending=False
     )
     .round(4)
@@ -1005,33 +1085,48 @@ print(
 
 
 print("\nBEST XGBOOST SETTINGS")
+
 print(best_xgb_settings)
 
+
 print(
-    "Best Validation F1:",
-    round(best_xgb_f1, 4)
+    "Best Validation PR-AUC:",
+    round(
+        best_xgb_pr_auc,
+        4
+    )
 )
 
+
+
+# =========================================================
+# 23. BEST VALIDATION SETTINGS
+# =========================================================
 
 print("\n# =========================================================")
 print("# 23. BEST VALIDATION SETTINGS")
 print("# =========================================================")
 
+
 best_validation_results = pd.DataFrame(
     [
         {
             "Model": "Logistic Regression",
+
             "Best Settings": (
                 "C="
                 + str(
                     best_logistic_settings["C"]
                 )
             ),
-            "Validation F1": best_logistic_f1
+
+            "Validation PR-AUC":
+                best_logistic_pr_auc
         },
 
         {
             "Model": "Random Forest",
+
             "Best Settings": (
                 "n_estimators="
                 + str(
@@ -1046,11 +1141,14 @@ best_validation_results = pd.DataFrame(
                     ]
                 )
             ),
-            "Validation F1": best_rf_f1
+
+            "Validation PR-AUC":
+                best_rf_pr_auc
         },
 
         {
             "Model": "XGBoost",
+
             "Best Settings": (
                 "n_estimators="
                 + str(
@@ -1071,16 +1169,25 @@ best_validation_results = pd.DataFrame(
                     ]
                 )
             ),
-            "Validation F1": best_xgb_f1
+
+            "Validation PR-AUC":
+                best_xgb_pr_auc
         }
     ]
 )
 
 
-print("\nBEST SETTINGS FOUND USING VALIDATION DATA")
+print(
+    "\nBEST SETTINGS FOUND USING VALIDATION PR-AUC"
+)
+
 
 print(
     best_validation_results
+    .sort_values(
+        "Validation PR-AUC",
+        ascending=False
+    )
     .round(4)
     .to_string(index=False)
 )
