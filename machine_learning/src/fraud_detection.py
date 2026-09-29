@@ -1,8 +1,10 @@
 import pandas as pd
+import numpy as np
 
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
+from sklearn.base import clone
 
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
@@ -15,7 +17,8 @@ from sklearn.metrics import (
     recall_score,
     f1_score,
     roc_auc_score,
-    average_precision_score
+    average_precision_score,
+    precision_recall_curve
 )
 
 from xgboost import XGBClassifier
@@ -1082,28 +1085,33 @@ print(
     .to_string(index=False)
 )
 
-
 print("\n# =========================================================")
-print("# 24. RETRAIN BEST MODELS USING FULL FRAUD TRAIN DATA")
+print("# 23B. SELECT FINAL MODEL USING VALIDATION PR-AUC")
 print("# =========================================================")
 
-X_full_train = train_df.drop(
-    columns=["is_fraud"]
-)
+# IMPORTANT:
+# The final model must be selected using validation data,
+# NOT the final fraudTest.csv dataset.
+#
+# The hyperparameters for each model have already been tuned
+# in Sections 20 to 22.
+#
+# We now compare the three tuned models using PR-AUC on the
+# untouched 30% validation split.
 
-y_full_train = train_df["is_fraud"]
+
+validation_candidates = []
 
 
-print("\nFULL FRAUD TRAIN DATA FOR FINAL RETRAINING")
-print("X shape:", X_full_train.shape)
-print("Y shape:", y_full_train.shape)
+# =========================================================
+# LOGISTIC REGRESSION
+# =========================================================
 
-
-final_logistic_model = Pipeline(
+validation_logistic_model = Pipeline(
     steps=[
         (
             "preprocessor",
-            preprocessor
+            clone(preprocessor)
         ),
         (
             "classifier",
@@ -1118,17 +1126,45 @@ final_logistic_model = Pipeline(
 )
 
 
-final_logistic_model.fit(
-    X_full_train,
-    y_full_train
+validation_logistic_model.fit(
+    X_train,
+    y_train
 )
 
 
-final_rf_model = Pipeline(
+logistic_validation_probabilities = (
+    validation_logistic_model.predict_proba(
+        X_validation
+    )[:, 1]
+)
+
+
+logistic_validation_pr_auc = (
+    average_precision_score(
+        y_validation,
+        logistic_validation_probabilities
+    )
+)
+
+
+validation_candidates.append(
+    {
+        "Model": "Logistic Regression",
+        "Validation PR-AUC":
+            logistic_validation_pr_auc
+    }
+)
+
+
+# =========================================================
+# RANDOM FOREST
+# =========================================================
+
+validation_rf_model = Pipeline(
     steps=[
         (
             "preprocessor",
-            preprocessor
+            clone(preprocessor)
         ),
         (
             "classifier",
@@ -1148,31 +1184,51 @@ final_rf_model = Pipeline(
 )
 
 
-final_rf_model.fit(
-    X_full_train,
-    y_full_train
+validation_rf_model.fit(
+    X_train,
+    y_train
 )
 
 
-full_negative_count = (
-    y_full_train == 0
-).sum()
-
-full_positive_count = (
-    y_full_train == 1
-).sum()
-
-full_scale_pos_weight = (
-    full_negative_count
-    / full_positive_count
+rf_validation_probabilities = (
+    validation_rf_model.predict_proba(
+        X_validation
+    )[:, 1]
 )
 
 
-final_xgb_model = Pipeline(
+rf_validation_pr_auc = (
+    average_precision_score(
+        y_validation,
+        rf_validation_probabilities
+    )
+)
+
+
+validation_candidates.append(
+    {
+        "Model": "Random Forest",
+        "Validation PR-AUC":
+            rf_validation_pr_auc
+    }
+)
+
+
+# =========================================================
+# XGBOOST
+# =========================================================
+
+validation_xgb_scale_pos_weight = (
+    (y_train == 0).sum()
+    / (y_train == 1).sum()
+)
+
+
+validation_xgb_model = Pipeline(
     steps=[
         (
             "preprocessor",
-            preprocessor
+            clone(preprocessor)
         ),
         (
             "classifier",
@@ -1186,8 +1242,9 @@ final_xgb_model = Pipeline(
                 learning_rate=best_xgb_settings[
                     "learning_rate"
                 ],
-                scale_pos_weight=full_scale_pos_weight,
-                eval_metric="logloss",
+                scale_pos_weight=
+                    validation_xgb_scale_pos_weight,
+                eval_metric="aucpr",
                 random_state=42,
                 n_jobs=-1
             )
@@ -1196,22 +1253,448 @@ final_xgb_model = Pipeline(
 )
 
 
-final_xgb_model.fit(
+validation_xgb_model.fit(
+    X_train,
+    y_train
+)
+
+
+xgb_validation_probabilities = (
+    validation_xgb_model.predict_proba(
+        X_validation
+    )[:, 1]
+)
+
+
+xgb_validation_pr_auc = (
+    average_precision_score(
+        y_validation,
+        xgb_validation_probabilities
+    )
+)
+
+
+validation_candidates.append(
+    {
+        "Model": "XGBoost",
+        "Validation PR-AUC":
+            xgb_validation_pr_auc
+    }
+)
+
+
+# =========================================================
+# COMPARE MODELS
+# =========================================================
+
+validation_model_results = pd.DataFrame(
+    validation_candidates
+)
+
+
+validation_model_results = (
+    validation_model_results
+    .sort_values(
+        "Validation PR-AUC",
+        ascending=False
+    )
+    .reset_index(drop=True)
+)
+
+
+print("\nVALIDATION MODEL COMPARISON")
+
+print(
+    validation_model_results
+    .round(4)
+    .to_string(index=False)
+)
+
+
+selected_model_name = (
+    validation_model_results
+    .iloc[0]["Model"]
+)
+
+
+print("\nSELECTED FINAL MODEL:")
+print(selected_model_name)
+
+print("\n# =========================================================")
+print("# 23C. TUNE FRAUD DECISION THRESHOLDS")
+print("# =========================================================")
+
+# VeloraGate has three possible actions:
+#
+# ALLOW
+#     Low-risk transaction.
+#
+# OTP
+#     Suspicious enough to require additional verification.
+#
+# REVIEW
+#     High-risk transaction requiring manual review.
+#
+# These thresholds MUST be created using validation data,
+# not fraudTest.csv.
+
+
+if selected_model_name == "Logistic Regression":
+
+    threshold_model = validation_logistic_model
+
+elif selected_model_name == "Random Forest":
+
+    threshold_model = validation_rf_model
+
+else:
+
+    threshold_model = validation_xgb_model
+
+
+validation_probabilities = (
+    threshold_model.predict_proba(
+        X_validation
+    )[:, 1]
+)
+
+
+precision_curve, recall_curve, threshold_values = (
+    precision_recall_curve(
+        y_validation,
+        validation_probabilities
+    )
+)
+
+
+# =========================================================
+# REVIEW THRESHOLD
+# =========================================================
+
+# Review is a stronger intervention.
+# Therefore we use the threshold producing the best F1
+# balance between precision and recall.
+
+
+f1_curve = (
+    2
+    * precision_curve
+    * recall_curve
+    / np.clip(
+        precision_curve + recall_curve,
+        1e-9,
+        None
+    )
+)
+
+
+best_threshold_index = int(
+    np.argmax(
+        f1_curve[:-1]
+    )
+)
+
+
+REVIEW_THRESHOLD = float(
+    threshold_values[
+        best_threshold_index
+    ]
+)
+
+
+# =========================================================
+# OTP THRESHOLD
+# =========================================================
+
+# OTP is less disruptive than manually holding a payment,
+# so we favour high fraud recall.
+
+TARGET_OTP_RECALL = 0.95
+
+
+eligible_indexes = np.where(
+    recall_curve[:-1]
+    >= TARGET_OTP_RECALL
+)[0]
+
+
+if len(eligible_indexes) > 0:
+
+    otp_index = eligible_indexes[-1]
+
+    OTP_THRESHOLD = float(
+        threshold_values[
+            otp_index
+        ]
+    )
+
+else:
+
+    # Fallback if 95% recall cannot be reached.
+    OTP_THRESHOLD = (
+        REVIEW_THRESHOLD / 2
+    )
+
+    otp_index = None
+
+
+# Make sure OTP threshold never exceeds review threshold.
+
+OTP_THRESHOLD = min(
+    OTP_THRESHOLD,
+    REVIEW_THRESHOLD
+)
+
+
+print("\nVALIDATION THRESHOLDS")
+
+print(
+    "OTP threshold:",
+    round(
+        OTP_THRESHOLD,
+        4
+    )
+)
+
+print(
+    "Review threshold:",
+    round(
+        REVIEW_THRESHOLD,
+        4
+    )
+)
+
+
+if otp_index is not None:
+
+    print(
+        "\nOTP validation recall:",
+        round(
+            recall_curve[
+                otp_index
+            ],
+            4
+        )
+    )
+
+    print(
+        "OTP validation precision:",
+        round(
+            precision_curve[
+                otp_index
+            ],
+            4
+        )
+    )
+
+
+print(
+    "\nReview validation recall:",
+    round(
+        recall_curve[
+            best_threshold_index
+        ],
+        4
+    )
+)
+
+print(
+    "Review validation precision:",
+    round(
+        precision_curve[
+            best_threshold_index
+        ],
+        4
+    )
+)
+
+print(
+    "Review validation F1:",
+    round(
+        f1_curve[
+            best_threshold_index
+        ],
+        4
+    )
+)
+
+
+print("\n# =========================================================")
+print("# 24. RETRAIN SELECTED MODEL USING FULL TRAIN DATA")
+print("# =========================================================")
+
+
+X_full_train = train_df.drop(
+    columns=["is_fraud"]
+)
+
+
+y_full_train = train_df[
+    "is_fraud"
+]
+
+
+print("\nFULL TRAINING DATA")
+
+print(
+    "X shape:",
+    X_full_train.shape
+)
+
+print(
+    "Y shape:",
+    y_full_train.shape
+)
+
+
+# =========================================================
+# BUILD THE SELECTED FINAL MODEL
+# =========================================================
+
+if selected_model_name == "Logistic Regression":
+
+    final_model = Pipeline(
+        steps=[
+            (
+                "preprocessor",
+                clone(preprocessor)
+            ),
+            (
+                "classifier",
+                LogisticRegression(
+                    C=best_logistic_settings[
+                        "C"
+                    ],
+                    class_weight="balanced",
+                    max_iter=1000,
+                    random_state=42
+                )
+            )
+        ]
+    )
+
+
+elif selected_model_name == "Random Forest":
+
+    final_model = Pipeline(
+        steps=[
+            (
+                "preprocessor",
+                clone(preprocessor)
+            ),
+            (
+                "classifier",
+                RandomForestClassifier(
+                    n_estimators=
+                        best_rf_settings[
+                            "n_estimators"
+                        ],
+
+                    max_depth=
+                        best_rf_settings[
+                            "max_depth"
+                        ],
+
+                    class_weight="balanced",
+
+                    random_state=42,
+
+                    n_jobs=-1
+                )
+            )
+        ]
+    )
+
+
+else:
+
+    full_negative_count = (
+        y_full_train == 0
+    ).sum()
+
+    full_positive_count = (
+        y_full_train == 1
+    ).sum()
+
+
+    full_scale_pos_weight = (
+        full_negative_count
+        / full_positive_count
+    )
+
+
+    final_model = Pipeline(
+        steps=[
+            (
+                "preprocessor",
+                clone(preprocessor)
+            ),
+            (
+                "classifier",
+                XGBClassifier(
+                    n_estimators=
+                        best_xgb_settings[
+                            "n_estimators"
+                        ],
+
+                    max_depth=
+                        best_xgb_settings[
+                            "max_depth"
+                        ],
+
+                    learning_rate=
+                        best_xgb_settings[
+                            "learning_rate"
+                        ],
+
+                    scale_pos_weight=
+                        full_scale_pos_weight,
+
+                    eval_metric="aucpr",
+
+                    random_state=42,
+
+                    n_jobs=-1
+                )
+            )
+        ]
+    )
+
+
+# =========================================================
+# RETRAIN USING ALL AVAILABLE TRAINING DATA
+# =========================================================
+
+final_model.fit(
     X_full_train,
     y_full_train
 )
 
 
-print("\nFINAL MODELS RETRAINED SUCCESSFULLY")
+print(
+    "\nFINAL MODEL RETRAINED SUCCESSFULLY"
+)
 
-print("\nLogistic Regression:")
-print(best_logistic_settings)
+print(
+    "Selected model:",
+    selected_model_name
+)
 
-print("\nRandom Forest:")
-print(best_rf_settings)
+print(
+    "OTP threshold:",
+    round(
+        OTP_THRESHOLD,
+        4
+    )
+)
 
-print("\nXGBoost:")
-print(best_xgb_settings)
+print(
+    "Review threshold:",
+    round(
+        REVIEW_THRESHOLD,
+        4
+    )
+)
 
 
 print("\n# =========================================================")
@@ -1243,93 +1726,764 @@ print("\n# =========================================================")
 print("# 26. FINAL TEST EVALUATION")
 print("# =========================================================")
 
-final_models = {
-    "Logistic Regression": final_logistic_model,
-    "Random Forest": final_rf_model,
-    "XGBoost": final_xgb_model
-}
+# IMPORTANT:
+# The model and thresholds have already been selected
+# using training + validation data.
+#
+# fraudTest.csv is used only now for the final evaluation.
 
-final_results = []
 
-total_models = len(final_models)
-
-for model_number, (model_name, model) in enumerate(
-    final_models.items(),
-    start=1
-):
-
-    print(
-        f"\nEvaluating {model_number}/{total_models}: "
-        f"{model_name}..."
-    )
-
-    predictions = model.predict(
-        X_final_test
-    )
-
-    probabilities = model.predict_proba(
+final_probabilities = (
+    final_model.predict_proba(
         X_final_test
     )[:, 1]
-
-    cm = confusion_matrix(
-        y_final_test,
-        predictions
-    )
-
-    tn, fp, fn, tp = cm.ravel()
-
-    final_results.append(
-        {
-            "Model": model_name,
-            "Accuracy": accuracy_score(
-                y_final_test,
-                predictions
-            ),
-            "Fraud Precision": precision_score(
-                y_final_test,
-                predictions,
-                zero_division=0
-            ),
-            "Fraud Recall": recall_score(
-                y_final_test,
-                predictions,
-                zero_division=0
-            ),
-            "Fraud F1": f1_score(
-                y_final_test,
-                predictions,
-                zero_division=0
-            ),
-            "ROC-AUC": roc_auc_score(
-                y_final_test,
-                probabilities
-            ),
-            "PR-AUC": average_precision_score(
-                y_final_test,
-                probabilities
-            ),
-            "True Negatives": tn,
-            "False Positives": fp,
-            "False Negatives": fn,
-            "True Positives": tp
-        }
-    )
-
-    print(
-        f"Completed {model_number}/{total_models}: "
-        f"{model_name}"
-    )
+)
 
 
-final_results = pd.DataFrame(
-    final_results
+# Standard machine-learning prediction
+# using the default 0.5 threshold.
+
+default_predictions = (
+    final_probabilities >= 0.5
+).astype(int)
+
+
+default_cm = confusion_matrix(
+    y_final_test,
+    default_predictions
+)
+
+
+default_tn, default_fp, default_fn, default_tp = (
+    default_cm.ravel()
+)
+
+
+# =========================================================
+# DEFAULT 0.5 RESULTS
+# =========================================================
+
+final_accuracy = accuracy_score(
+    y_final_test,
+    default_predictions
+)
+
+
+final_precision = precision_score(
+    y_final_test,
+    default_predictions,
+    zero_division=0
+)
+
+
+final_recall = recall_score(
+    y_final_test,
+    default_predictions,
+    zero_division=0
+)
+
+
+final_f1 = f1_score(
+    y_final_test,
+    default_predictions,
+    zero_division=0
+)
+
+
+final_roc_auc = roc_auc_score(
+    y_final_test,
+    final_probabilities
+)
+
+
+final_pr_auc = average_precision_score(
+    y_final_test,
+    final_probabilities
 )
 
 
 print("\nFINAL TEST RESULTS")
 
 print(
-    final_results
+    "Model:",
+    selected_model_name
+)
+
+print(
+    "Accuracy:",
+    round(
+        final_accuracy,
+        4
+    )
+)
+
+print(
+    "Fraud Precision:",
+    round(
+        final_precision,
+        4
+    )
+)
+
+print(
+    "Fraud Recall:",
+    round(
+        final_recall,
+        4
+    )
+)
+
+print(
+    "Fraud F1:",
+    round(
+        final_f1,
+        4
+    )
+)
+
+print(
+    "ROC-AUC:",
+    round(
+        final_roc_auc,
+        4
+    )
+)
+
+print(
+    "PR-AUC:",
+    round(
+        final_pr_auc,
+        4
+    )
+)
+
+
+print("\nCONFUSION MATRIX")
+
+print(
+    "True Negatives:",
+    default_tn
+)
+
+print(
+    "False Positives:",
+    default_fp
+)
+
+print(
+    "False Negatives:",
+    default_fn
+)
+
+print(
+    "True Positives:",
+    default_tp
+)
+
+
+print("\nCLASSIFICATION REPORT")
+
+print(
+    classification_report(
+        y_final_test,
+        default_predictions,
+        digits=4,
+        target_names=[
+            "Legitimate",
+            "Fraud"
+        ]
+    )
+)
+
+
+# Store the final result for exporting later.
+
+final_results = pd.DataFrame(
+    [
+        {
+            "Model":
+                selected_model_name,
+
+            "Accuracy":
+                final_accuracy,
+
+            "Fraud Precision":
+                final_precision,
+
+            "Fraud Recall":
+                final_recall,
+
+            "Fraud F1":
+                final_f1,
+
+            "ROC-AUC":
+                final_roc_auc,
+
+            "PR-AUC":
+                final_pr_auc,
+
+            "True Negatives":
+                default_tn,
+
+            "False Positives":
+                default_fp,
+
+            "False Negatives":
+                default_fn,
+
+            "True Positives":
+                default_tp
+        }
+    ]
+)
+
+print("\n# =========================================================")
+print("# 26B. VELORAGATE RISK DECISIONS")
+print("# =========================================================")
+
+
+test_bands = np.select(
+    [
+        final_probabilities
+        >= REVIEW_THRESHOLD,
+
+        final_probabilities
+        >= OTP_THRESHOLD
+    ],
+    [
+        "review",
+        "otp"
+    ],
+    default="allow"
+)
+
+
+print(
+    "\nTEST TRANSACTIONS BY DECISION"
+)
+
+
+for decision in [
+    "allow",
+    "otp",
+    "review"
+]:
+
+    decision_mask = (
+        test_bands == decision
+    )
+
+
+    transaction_count = (
+        decision_mask.sum()
+    )
+
+
+    percentage = (
+        decision_mask.mean()
+        * 100
+    )
+
+
+    fraud_count = int(
+        y_final_test[
+            decision_mask
+        ].sum()
+    )
+
+
+    print(
+        "\n",
+        decision.upper()
+    )
+
+    print(
+        "Transactions:",
+        transaction_count
+    )
+
+    print(
+        "Percentage:",
+        round(
+            percentage,
+            2
+        ),
+        "%"
+    )
+
+    print(
+        "Fraud transactions:",
+        fraud_count
+    )
+
+
+# =========================================================
+# FRAUD CHALLENGED
+# =========================================================
+
+challenged_mask = (
+    test_bands != "allow"
+)
+
+
+fraud_challenged = int(
+    y_final_test[
+        challenged_mask
+    ].sum()
+)
+
+
+total_fraud = int(
+    y_final_test.sum()
+)
+
+
+if total_fraud > 0:
+
+    fraud_challenged_percentage = (
+        fraud_challenged
+        / total_fraud
+        * 100
+    )
+
+else:
+
+    fraud_challenged_percentage = 0
+
+
+print(
+    "\nFRAUD SENT TO OTP OR REVIEW:"
+)
+
+print(
+    fraud_challenged,
+    "out of",
+    total_fraud
+)
+
+print(
+    "Percentage:",
+    round(
+        fraud_challenged_percentage,
+        2
+    ),
+    "%"
+)
+
+print("\n# =========================================================")
+print("# 27. FEATURE IMPORTANCE")
+print("# =========================================================")
+
+
+from sklearn.inspection import permutation_importance
+
+
+importance_sample_size = min(
+    50000,
+    len(X_final_test)
+)
+
+
+importance_result = permutation_importance(
+    final_model,
+
+    X_final_test.iloc[
+        :importance_sample_size
+    ],
+
+    y_final_test.iloc[
+        :importance_sample_size
+    ],
+
+    scoring="average_precision",
+
+    n_repeats=3,
+
+    random_state=42
+)
+
+
+feature_importance = pd.DataFrame(
+    {
+        "Feature":
+            X_final_test.columns,
+
+        "Importance":
+            importance_result.importances_mean
+    }
+)
+
+
+feature_importance = (
+    feature_importance
+    .sort_values(
+        "Importance",
+        ascending=False
+    )
+    .reset_index(drop=True)
+)
+
+
+print(
+    "\nFEATURE IMPORTANCE"
+)
+
+print(
+    feature_importance
     .round(4)
     .to_string(index=False)
 )
+
+print("\n# =========================================================")
+print("# 28. EXPORT FINAL MODEL")
+print("# =========================================================")
+
+
+import json
+import joblib
+
+from pathlib import Path
+
+
+MODEL_DIR = Path(
+    "machine_learning/models"
+)
+
+
+MODEL_DIR.mkdir(
+    parents=True,
+    exist_ok=True
+)
+
+
+model_bundle = {
+
+    "model":
+        final_model,
+
+    "model_name":
+        selected_model_name,
+
+    "feature_order":
+        X_final_test.columns.tolist(),
+
+    "categorical_features":
+        categorical_features,
+
+    "numeric_features":
+        numeric_features,
+
+    "known_categories":
+        sorted(
+            train_df[
+                "category"
+            ].unique().tolist()
+        ),
+
+    "otp_threshold":
+        float(
+            OTP_THRESHOLD
+        ),
+
+    "review_threshold":
+        float(
+            REVIEW_THRESHOLD
+        ),
+
+    "model_version":
+        "fraud-v1",
+
+    "trained_rows":
+        int(
+            len(
+                X_full_train
+            )
+        ),
+
+    "test_pr_auc":
+        float(
+            final_pr_auc
+        ),
+
+    "test_roc_auc":
+        float(
+            final_roc_auc
+        )
+}
+
+
+joblib.dump(
+    model_bundle,
+
+    MODEL_DIR
+    / "fraud_model.joblib"
+)
+
+
+metadata = {
+
+    key: value
+
+    for key, value
+    in model_bundle.items()
+
+    if key != "model"
+}
+
+
+with open(
+    MODEL_DIR
+    / "fraud_model_metadata.json",
+
+    "w"
+) as metadata_file:
+
+    json.dump(
+        metadata,
+        metadata_file,
+        indent=2
+    )
+
+
+final_results.round(
+    4
+).to_csv(
+
+    MODEL_DIR
+    / "model_comparison.csv",
+
+    index=False
+)
+
+
+feature_importance.round(
+    4
+).to_csv(
+
+    MODEL_DIR
+    / "feature_importance.csv",
+
+    index=False
+)
+
+
+print(
+    "\nSAVED MODEL:"
+)
+
+print(
+    MODEL_DIR
+    / "fraud_model.joblib"
+)
+
+
+print(
+    "\nSAVED METADATA:"
+)
+
+print(
+    MODEL_DIR
+    / "fraud_model_metadata.json"
+)
+
+print("\n# =========================================================")
+print("# 29. SCORE A SINGLE TRANSACTION")
+print("# =========================================================")
+
+
+NO_PREVIOUS_TRANSACTION = -1
+
+
+def seconds_since_previous(
+    transaction,
+    timestamp
+):
+
+    last_timestamp = transaction.get(
+        "last_transaction_timestamp"
+    )
+
+
+    if last_timestamp is not None:
+
+        previous_timestamp = (
+            pd.to_datetime(
+                last_timestamp
+            )
+        )
+
+
+        if pd.isna(
+            previous_timestamp
+        ):
+
+            return (
+                NO_PREVIOUS_TRANSACTION
+            )
+
+
+        gap_seconds = (
+            timestamp
+            - previous_timestamp
+        ).total_seconds()
+
+
+        if gap_seconds < 0:
+
+            return (
+                NO_PREVIOUS_TRANSACTION
+            )
+
+
+        return float(
+            gap_seconds
+        )
+
+
+    supplied_gap = transaction.get(
+        "seconds_since_previous_transaction"
+    )
+
+
+    if supplied_gap is None:
+
+        return (
+            NO_PREVIOUS_TRANSACTION
+        )
+
+
+    return float(
+        supplied_gap
+    )
+
+
+def score_transaction(
+    transaction,
+    bundle=None
+):
+
+    if bundle is None:
+
+        bundle = model_bundle
+
+
+    timestamp = pd.to_datetime(
+        transaction[
+            "timestamp"
+        ]
+    )
+
+
+    transaction_gap = (
+        seconds_since_previous(
+            transaction,
+            timestamp
+        )
+    )
+
+
+    feature_row = pd.DataFrame(
+        [
+            {
+                "category":
+                    transaction[
+                        "category"
+                    ],
+
+                "amt":
+                    float(
+                        transaction[
+                            "amount"
+                        ]
+                    ),
+
+                "hour":
+                    timestamp.hour,
+
+                "minute":
+                    timestamp.minute,
+
+                "second":
+                    timestamp.second,
+
+                "day_of_week":
+                    timestamp.dayofweek,
+
+                "month":
+                    timestamp.month,
+
+                "age":
+                    int(
+                        transaction.get(
+                            "customer_age",
+                            40
+                        )
+                    ),
+
+                "seconds_since_previous_transaction":
+                    transaction_gap
+            }
+        ]
+    )
+
+
+    feature_row = feature_row[
+        bundle[
+            "feature_order"
+        ]
+    ]
+
+
+    risk_score = float(
+
+        bundle[
+            "model"
+        ]
+
+        .predict_proba(
+            feature_row
+        )[0, 1]
+    )
+
+
+    if (
+        risk_score
+        >= bundle[
+            "review_threshold"
+        ]
+    ):
+
+        decision = "review"
+
+
+    elif (
+        risk_score
+        >= bundle[
+            "otp_threshold"
+        ]
+    ):
+
+        decision = "otp"
+
+
+    else:
+
+        decision = "allow"
+
+
+    return {
+
+        "risk_score":
+            round(
+                risk_score,
+                4
+            ),
+
+        "decision":
+            decision,
+
+        "model_version":
+            bundle[
+                "model_version"
+            ]
+    }
