@@ -1830,69 +1830,134 @@ print(
 
 
 print("\n# =========================================================")
-print("# 26. FINAL TEST EVALUATION")
+print("# 26. FINAL TEST EVALUATION USING DEPLOYMENT THRESHOLDS")
 print("# =========================================================")
 
-# IMPORTANT:
-# The model and thresholds have already been selected
-# using training + validation data.
-#
-# fraudTest.csv is used only now for the final evaluation.
 
+# =========================================================
+# GENERATE FINAL FRAUD PROBABILITIES
+# =========================================================
 
 final_probabilities = (
-    final_model.predict_proba(
+    final_model
+    .predict_proba(
         X_final_test
     )[:, 1]
 )
 
 
-# Standard machine-learning prediction
-# using the default 0.5 threshold.
+# =========================================================
+# APPLY VELORAGATE DECISION THRESHOLDS
+# =========================================================
+#
+# ALLOW:
+#     risk score < OTP_THRESHOLD
+#
+# OTP:
+#     OTP_THRESHOLD <= risk score < REVIEW_THRESHOLD
+#
+# REVIEW:
+#     risk score >= REVIEW_THRESHOLD
+#
+# For the binary evaluation below:
+#
+#     ALLOW        = 0
+#     OTP / REVIEW = 1
+#
+# Therefore the binary metrics measure how well VeloraGate
+# identifies transactions that should be challenged.
+# =========================================================
 
-default_predictions = (
-    final_probabilities >= 0.5
-).astype(int)
-
-
-default_cm = confusion_matrix(
-    y_final_test,
-    default_predictions
-)
-
-
-default_tn, default_fp, default_fn, default_tp = (
-    default_cm.ravel()
+final_predictions = np.select(
+    [
+        final_probabilities >= REVIEW_THRESHOLD,
+        final_probabilities >= OTP_THRESHOLD
+    ],
+    [
+        1,
+        1
+    ],
+    default=0
 )
 
 
 # =========================================================
-# DEFAULT 0.5 RESULTS
+# CONFUSION MATRIX
+# =========================================================
+
+final_confusion_matrix = confusion_matrix(
+    y_final_test,
+    final_predictions
+)
+
+
+tn, fp, fn, tp = (
+    final_confusion_matrix
+    .ravel()
+)
+
+
+print(
+    "\nFINAL TEST CONFUSION MATRIX"
+)
+
+
+print(
+    final_confusion_matrix
+)
+
+
+print(
+    "\nTrue Negatives:",
+    tn
+)
+
+
+print(
+    "False Positives:",
+    fp
+)
+
+
+print(
+    "False Negatives:",
+    fn
+)
+
+
+print(
+    "True Positives:",
+    tp
+)
+
+
+# =========================================================
+# FINAL METRICS
 # =========================================================
 
 final_accuracy = accuracy_score(
     y_final_test,
-    default_predictions
+    final_predictions
 )
 
 
 final_precision = precision_score(
     y_final_test,
-    default_predictions,
+    final_predictions,
     zero_division=0
 )
 
 
 final_recall = recall_score(
     y_final_test,
-    default_predictions,
+    final_predictions,
     zero_division=0
 )
 
 
 final_f1 = f1_score(
     y_final_test,
-    default_predictions,
+    final_predictions,
     zero_division=0
 )
 
@@ -1909,12 +1974,20 @@ final_pr_auc = average_precision_score(
 )
 
 
-print("\nFINAL TEST RESULTS")
+# =========================================================
+# PRINT FINAL RESULTS
+# =========================================================
+
+print(
+    "\nFINAL TEST RESULTS"
+)
+
 
 print(
     "Model:",
     selected_model_name
 )
+
 
 print(
     "Accuracy:",
@@ -1924,29 +1997,33 @@ print(
     )
 )
 
+
 print(
-    "Fraud Precision:",
+    "Challenge Precision:",
     round(
         final_precision,
         4
     )
 )
 
+
 print(
-    "Fraud Recall:",
+    "Challenge Recall:",
     round(
         final_recall,
         4
     )
 )
 
+
 print(
-    "Fraud F1:",
+    "Challenge F1:",
     round(
         final_f1,
         4
     )
 )
+
 
 print(
     "ROC-AUC:",
@@ -1955,6 +2032,7 @@ print(
         4
     )
 )
+
 
 print(
     "PR-AUC:",
@@ -1965,45 +2043,59 @@ print(
 )
 
 
-print("\nCONFUSION MATRIX")
+# =========================================================
+# CLASSIFICATION REPORT
+# =========================================================
 
 print(
-    "True Negatives:",
-    default_tn
+    "\nCLASSIFICATION REPORT"
 )
 
-print(
-    "False Positives:",
-    default_fp
-)
-
-print(
-    "False Negatives:",
-    default_fn
-)
-
-print(
-    "True Positives:",
-    default_tp
-)
-
-
-print("\nCLASSIFICATION REPORT")
 
 print(
     classification_report(
         y_final_test,
-        default_predictions,
-        digits=4,
+        final_predictions,
         target_names=[
-            "Legitimate",
-            "Fraud"
-        ]
+            "Legitimate / Allow",
+            "Fraud / Challenged"
+        ],
+        digits=4,
+        zero_division=0
     )
 )
 
 
-# Store the final result for exporting later.
+# =========================================================
+# SHOW THRESHOLDS USED
+# =========================================================
+
+print(
+    "\nTHRESHOLDS USED"
+)
+
+
+print(
+    "OTP Threshold:",
+    round(
+        OTP_THRESHOLD,
+        4
+    )
+)
+
+
+print(
+    "Review Threshold:",
+    round(
+        REVIEW_THRESHOLD,
+        4
+    )
+)
+
+
+# =========================================================
+# STORE FINAL RESULTS FOR EXPORT
+# =========================================================
 
 final_results = pd.DataFrame(
     [
@@ -2014,13 +2106,13 @@ final_results = pd.DataFrame(
             "Accuracy":
                 final_accuracy,
 
-            "Fraud Precision":
+            "Challenge Precision":
                 final_precision,
 
-            "Fraud Recall":
+            "Challenge Recall":
                 final_recall,
 
-            "Fraud F1":
+            "Challenge F1":
                 final_f1,
 
             "ROC-AUC":
@@ -2030,16 +2122,22 @@ final_results = pd.DataFrame(
                 final_pr_auc,
 
             "True Negatives":
-                default_tn,
+                tn,
 
             "False Positives":
-                default_fp,
+                fp,
 
             "False Negatives":
-                default_fn,
+                fn,
 
             "True Positives":
-                default_tp
+                tp,
+
+            "OTP Threshold":
+                OTP_THRESHOLD,
+
+            "Review Threshold":
+                REVIEW_THRESHOLD
         }
     ]
 )
@@ -2393,13 +2491,18 @@ print(
     / "fraud_model_metadata.json"
 )
 
+
 print("\n# =========================================================")
-print("# 29. SCORE A SINGLE TRANSACTION")
+print("# 29. DEFINE SINGLE-TRANSACTION SCORING")
 print("# =========================================================")
 
 
 NO_PREVIOUS_TRANSACTION = -1
 
+
+# =========================================================
+# CALCULATE TIME SINCE PREVIOUS TRANSACTION
+# =========================================================
 
 def seconds_since_previous(
     transaction,
@@ -2411,12 +2514,12 @@ def seconds_since_previous(
     )
 
 
+    # If the previous transaction timestamp is supplied,
+    # calculate the gap automatically.
     if last_timestamp is not None:
 
-        previous_timestamp = (
-            pd.to_datetime(
-                last_timestamp
-            )
+        previous_timestamp = pd.to_datetime(
+            last_timestamp
         )
 
 
@@ -2435,6 +2538,8 @@ def seconds_since_previous(
         ).total_seconds()
 
 
+        # A previous transaction cannot occur
+        # after the current transaction.
         if gap_seconds < 0:
 
             return (
@@ -2447,6 +2552,7 @@ def seconds_since_previous(
         )
 
 
+    # Alternatively, allow the gap to be supplied directly.
     supplied_gap = transaction.get(
         "seconds_since_previous_transaction"
     )
@@ -2464,15 +2570,54 @@ def seconds_since_previous(
     )
 
 
+# =========================================================
+# DEFINE TRANSACTION SCORING FUNCTION
+# =========================================================
+
 def score_transaction(
     transaction,
     bundle=None
 ):
 
+    # Use the currently loaded model bundle
+    # unless another model bundle is supplied.
     if bundle is None:
 
         bundle = model_bundle
 
+
+    # =====================================================
+    # VALIDATE REQUIRED INPUTS
+    # =====================================================
+
+    required_fields = [
+        "timestamp",
+        "category",
+        "amount",
+        "customer_age"
+    ]
+
+
+    missing_fields = [
+        field
+        for field in required_fields
+        if field not in transaction
+    ]
+
+
+    if missing_fields:
+
+        raise ValueError(
+            "Missing required transaction fields: "
+            + ", ".join(
+                missing_fields
+            )
+        )
+
+
+    # =====================================================
+    # CONVERT TRANSACTION TIMESTAMP
+    # =====================================================
 
     timestamp = pd.to_datetime(
         transaction[
@@ -2481,6 +2626,19 @@ def score_transaction(
     )
 
 
+    if pd.isna(
+        timestamp
+    ):
+
+        raise ValueError(
+            "Invalid transaction timestamp."
+        )
+
+
+    # =====================================================
+    # CALCULATE TRANSACTION VELOCITY
+    # =====================================================
+
     transaction_gap = (
         seconds_since_previous(
             transaction,
@@ -2488,6 +2646,10 @@ def score_transaction(
         )
     )
 
+
+    # =====================================================
+    # BUILD MODEL FEATURE ROW
+    # =====================================================
 
     feature_row = pd.DataFrame(
         [
@@ -2521,10 +2683,9 @@ def score_transaction(
 
                 "age":
                     int(
-                        transaction.get(
-                            "customer_age",
-                            40
-                        )
+                        transaction[
+                            "customer_age"
+                        ]
                     ),
 
                 "seconds_since_previous_transaction":
@@ -2534,6 +2695,7 @@ def score_transaction(
     )
 
 
+    # Ensure feature order matches training.
     feature_row = feature_row[
         bundle[
             "feature_order"
@@ -2541,17 +2703,23 @@ def score_transaction(
     ]
 
 
-    risk_score = float(
+    # =====================================================
+    # GENERATE FRAUD RISK SCORE
+    # =====================================================
 
+    risk_score = float(
         bundle[
             "model"
         ]
-
         .predict_proba(
             feature_row
         )[0, 1]
     )
 
+
+    # =====================================================
+    # APPLY VELORAGATE DECISION THRESHOLDS
+    # =====================================================
 
     if (
         risk_score
@@ -2578,6 +2746,10 @@ def score_transaction(
         decision = "allow"
 
 
+    # =====================================================
+    # RETURN RESULT
+    # =====================================================
+
     return {
 
         "risk_score":
@@ -2589,8 +2761,149 @@ def score_transaction(
         "decision":
             decision,
 
+        "otp_threshold":
+            round(
+                float(
+                    bundle[
+                        "otp_threshold"
+                    ]
+                ),
+                4
+            ),
+
+        "review_threshold":
+            round(
+                float(
+                    bundle[
+                        "review_threshold"
+                    ]
+                ),
+                4
+            ),
+
         "model_version":
             bundle[
                 "model_version"
+            ],
+
+        "model_name":
+            bundle[
+                "model_name"
             ]
     }
+
+
+print("\n# =========================================================")
+print("# 30. TEST SINGLE-TRANSACTION SCORING")
+print("# =========================================================")
+
+
+# Test whether the model can detect
+# unusual transaction amounts within
+# the same purchase category.
+
+test_transactions = [
+
+    {
+        "name": "Normal food purchase",
+        "timestamp": "2020-07-01 12:30:00",
+        "category": "food_dining",
+        "amount": 10,
+        "customer_age": 23,
+        "seconds_since_previous_transaction": 3600
+    },
+
+
+    {
+        "name": "Unusually expensive food purchase",
+        "timestamp": "2020-07-01 12:35:00",
+        "category": "food_dining",
+        "amount": 500,
+        "customer_age": 23,
+        "seconds_since_previous_transaction": 300
+    },
+
+
+    {
+        "name": "Extremely unusual food purchase",
+        "timestamp": "2020-07-01 12:40:00",
+        "category": "food_dining",
+        "amount": 5000,
+        "customer_age": 23,
+        "seconds_since_previous_transaction": 300
+    }
+
+]
+
+
+for transaction in test_transactions:
+
+
+    result = score_transaction(
+        transaction
+    )
+
+
+    print(
+        "\n----------------------------------------"
+    )
+
+
+    print(
+        transaction[
+            "name"
+        ]
+    )
+
+
+    print(
+        "----------------------------------------"
+    )
+
+
+    print(
+        "Category:",
+        transaction[
+            "category"
+        ]
+    )
+
+
+    print(
+        "Amount:",
+        transaction[
+            "amount"
+        ]
+    )
+
+
+    print(
+        "Risk score:",
+        result[
+            "risk_score"
+        ]
+    )
+
+
+    print(
+        "Decision:",
+        result[
+            "decision"
+        ]
+    )
+
+
+    print(
+        "OTP threshold:",
+        result[
+            "otp_threshold"
+        ]
+    )
+
+
+    print(
+        "Review threshold:",
+        result[
+            "review_threshold"
+        ]
+    )
