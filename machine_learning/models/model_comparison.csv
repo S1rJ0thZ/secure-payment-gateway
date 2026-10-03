@@ -1,0 +1,2 @@
+Model,Accuracy,Fraud Precision,Fraud Recall,Fraud F1,ROC-AUC,PR-AUC,True Negatives,False Positives,False Negatives,True Positives
+XGBoost,0.9938,0.3796,0.9469,0.542,0.998,0.8958,550255,3319,114,2031

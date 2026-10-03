@@ -1,0 +1,10 @@
+Feature,Importance
+amt,0.8894
+category,0.7558
+hour,0.4696
+age,0.2147
+seconds_since_previous_transaction,0.0743
+day_of_week,0.0017
+minute,0.0009
+month,-0.0002
+second,-0.0017
