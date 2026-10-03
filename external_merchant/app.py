@@ -147,7 +147,7 @@ def process_veloragate_payment():
     order_id = session.get("veloragate_order_id")
     idempotency_key = session.get("veloragate_idempotency_key")
     if not order_id or not idempotency_key:
-        order_id = f"ORDER-{uuid.uuid4().hex[:8].upper()}"
+        order_id = f"ORDER-{uuid.uuid4().hex[:8].upper()}"  # hex -> Limits the UUID to first 8 chars + remove '-'
         idempotency_key = f"merchant-{uuid.uuid4()}"
         session["veloragate_order_id"] = order_id
         session["veloragate_idempotency_key"] = idempotency_key

@@ -23,11 +23,14 @@ from cryptography.exceptions import InvalidTag
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from control.bank_client import BankResponse, request_authorisation
+from control.bank_client import CardNetworkResponse, request_payment, resume_payment
+from control.merchant_bank_account_control import _cipher
+
 from database import db
 from entity.customer_card_vault import CustomerCardVault
 from entity.payment_method import PaymentMethod
 from entity.transaction import Transaction
+from entity.merchant_bank_account import MerchantBankAccount
 
 
 
@@ -39,6 +42,46 @@ class PaymentResult:
     status: str
     message: str
     transaction: Transaction | None = None
+
+
+def _record_network_result(transaction: Transaction, response: CardNetworkResponse) -> PaymentResult:
+    """Map signed network decisions to the gateway's durable payment fields."""
+    if not response.success:
+        transaction.status = "unknown"
+        transaction.settlement_status = "pending"
+        transaction.failure_code = "network_unavailable"
+        message = "We could not confirm the network result. Check this payment before retrying."
+    elif response.payment_status == "approved" and response.settlement_status == "settled":
+        transaction.status = "approved"
+        transaction.settlement_status = "settled"
+        transaction.settled_at = datetime.now(UTC).replace(tzinfo=None)
+        transaction.failure_code = None
+        transaction.settlement_failure_code = None
+        message = "Payment settled."
+    elif response.payment_status == "declined":
+        transaction.status = "declined"
+        transaction.settlement_status = response.settlement_status or "failed"
+        transaction.failure_code = (response.decline_reason or response.settlement_failure_code or "declined")[:100]
+        transaction.settlement_failure_code = response.settlement_failure_code
+        message = "Payment declined."
+    else:
+        transaction.status = "unknown"
+        transaction.settlement_status = "pending"
+        transaction.failure_code = None
+        message = "Payment is pending reconciliation."
+
+    if response.success:
+        transaction.settlement_ref = response.settlement_ref
+        transaction.bank_authorisation_ref = (
+            f"{response.bank_code}:{response.authorisation_id}"
+            if response.bank_code and response.authorisation_id is not None else None
+        )
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        return PaymentResult(False, "unknown", "The network replied, but the gateway could not record the result.")
+    return PaymentResult(transaction.status == "approved", transaction.status, message, transaction)
 
 
 
@@ -309,19 +352,44 @@ def active_card_method() -> PaymentMethod | None:
 # Payment Authorisation
 
 # Send authorisation request to the bank (with plaintext PAN)
-def authorise_card_payment(
+def process_card_payment(
     *, transaction: Transaction, customer_id: int, pan: str, payment_method: PaymentMethod
 ) -> PaymentResult:
     """Persist processing before contacting the bank, then record its decision."""
     # Check if status is still pending
-    if transaction.status != "pending":
+    if transaction.status not in {"pending", "unknown"}:
         return PaymentResult(
             False,
             transaction.status,
             "This payment is no longer awaiting confirmation.",
             transaction,
         )
+    if transaction.customer_id is not None and transaction.customer_id != customer_id:
+        return PaymentResult(False, transaction.status, "This payment belongs to another customer.", transaction)
 
+    # Keep the original receiving account on retries, even if the merchant's
+    # default changes while the network is resolving an uncertain result.
+    if transaction.merchant_bank_account_id is not None:
+        merchant_bank = db.session.get(MerchantBankAccount, transaction.merchant_bank_account_id)
+        if merchant_bank is not None and merchant_bank.merchant_id != transaction.merchant_id:
+            merchant_bank = None
+    else:
+        merchant_bank = db.session.scalar(
+            select(MerchantBankAccount).where(
+                MerchantBankAccount.merchant_id == transaction.merchant_id,
+                MerchantBankAccount.status == "verified",
+                MerchantBankAccount.is_default.is_(True),
+            ).order_by(MerchantBankAccount.merchant_bank_account_id.desc())
+        )
+    if merchant_bank is None:
+        transaction.status = "blocked"
+        transaction.failure_code = "merchant_account_unavailable"
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+        return PaymentResult(False, "blocked", "The merchant has no verified settlement account.", transaction)
+    transaction.merchant_bank_account_id = merchant_bank.merchant_bank_account_id
     transaction.customer_id = customer_id
     transaction.payment_method_id = payment_method.method_id
     transaction.status = "processing"
@@ -331,51 +399,34 @@ def authorise_card_payment(
         db.session.rollback()
         return PaymentResult(False, "unknown", "The payment could not be started. Please try again.")
 
-    # Request the bank (card issuer) for authorisation
-    response: BankResponse = request_authorisation(
-        account_number=pan,
+    merchant_account_number = _cipher().decrypt(merchant_bank.encrypted_account_number.encode("ascii")).decode('ascii')
+
+    # Request the bank (card issuer) for authorisation (Route through CardNetwork)
+    response: CardNetworkResponse = request_payment(
+        card_number=pan,
         transaction_ref=transaction.transaction_ref,
         idempotency_key=transaction.idempotency_key,
+        acquirer_bank_code=merchant_bank.bank_code,
+        acquirer_account_number=merchant_account_number,
         amount=Decimal(transaction.amount),
         currency=transaction.currency,
     )
 
-    # Get transaction record
     transaction = db.session.get(Transaction, transaction.transaction_ref)
     if transaction is None:
+        return PaymentResult(False, 'unknown', 'The payment record could not be found.')
+    return _record_network_result(transaction, response)
+
+
+def reconcile_card_payment(transaction_ref: str) -> PaymentResult:
+    """Resume a recorded network settlement and save its latest signed outcome."""
+    transaction = db.session.get(Transaction, transaction_ref)
+    if transaction is None:
         return PaymentResult(False, "unknown", "The payment record could not be found.")
-
-    if not response.success:
-        transaction.status = "unknown"
-        transaction.failure_code = "bank_unavailable"
-        message = "We could not confirm the bank result. Do not submit payment again yet."
-    elif response.decision == "approved":
-        transaction.status = "approved"
-        transaction.failure_code = None
-        message = "Payment approved."
-    else:
-        transaction.status = "declined"
-        transaction.failure_code = (response.decline_reason or "declined")[:100]
-        message = "Payment declined."
-
-    # Authorisation IDs are local to each bank, so retain the issuer as well.
-    transaction.bank_authorisation_ref = (
-        f"{response.bank_code}:{response.authorisation_id}"
-        if response.bank_code and response.authorisation_id is not None
-        else str(response.authorisation_id) if response.authorisation_id is not None else None
-    )
-
-    try:
-        db.session.commit()
-    except SQLAlchemyError:
-        db.session.rollback()
-        return PaymentResult(
-            False,
-            "unknown",
-            "The bank replied, but the gateway could not record the result.",
-        )
-
-    return PaymentResult(transaction.status == "approved", transaction.status, message, transaction)
+    if transaction.status in {"approved", "declined", "blocked", "cancelled"}:
+        return PaymentResult(transaction.status == "approved", transaction.status,
+                             "Payment status is final.", transaction)
+    return _record_network_result(transaction, resume_payment(transaction_ref))
 
 
 # Send card that is already saved in vault
@@ -383,7 +434,7 @@ def authorise_card_payment(
 #       1) Find saved card payments
 #       2) Decrypt the saved card
 #       3) Send the payment details to the bank (ie. Call authorise_card_payment() )
-def authorise_vaulted_card_payment(
+def process_vaulted_card_payment(
     *,
     transaction: Transaction,
     customer_id: int,
@@ -415,7 +466,7 @@ def authorise_vaulted_card_payment(
             transaction,
         )
     
-    return authorise_card_payment(
+    return process_card_payment(
         transaction=transaction,
         customer_id=customer_id,
         pan=pan,

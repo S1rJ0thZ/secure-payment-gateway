@@ -2,6 +2,8 @@
 
 import os
 import sys
+import hashlib
+import base64
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -13,17 +15,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cryptography.fernet import Fernet  # noqa: E402
 
-os.environ.setdefault("CARD_VAULT_KEY", Fernet.generate_key().decode())
+os.environ["CARD_VAULT_KEY"] = base64.b64encode(os.urandom(32)).decode()
 os.environ.setdefault("CARD_VAULT_FINGERPRINT_KEY", "saved-vault-fingerprint-test-key")
+os.environ["BANK_ACCOUNT_VAULT_KEY"] = Fernet.generate_key().decode()
+os.environ.setdefault("BANK_ACCOUNT_FINGERPRINT_KEY", "saved-vault-bank-fingerprint-test-key")
 
 from werkzeug.security import generate_password_hash  # noqa: E402
 
 from app import app  # noqa: E402
-from control.bank_client import BankResponse  # noqa: E402
+from control.bank_client import CardNetworkResponse  # noqa: E402
 from control.payment_control import get_active_vault_card, vault_card  # noqa: E402
 from database import db  # noqa: E402
 from entity.customer import Customer  # noqa: E402
 from entity.merchant import Merchant  # noqa: E402
+from entity.merchant_bank_account import MerchantBankAccount  # noqa: E402
 from entity.merchant_api_key import MerchantAPIKey  # noqa: E402
 from entity.payment_method import PaymentMethod  # noqa: E402
 from entity.transaction import Transaction  # noqa: E402
@@ -60,6 +65,15 @@ def main() -> None:
                     uen="TEST-UEN",
                     business_name="Vault Test Merchant",
                     business_type="test",
+                ),
+                MerchantBankAccount(
+                    merchant_id=merchant_user.user_id,
+                    bank_code="BANKA",
+                    encrypted_account_number=Fernet(os.environ["BANK_ACCOUNT_VAULT_KEY"].encode())
+                    .encrypt(b"A-TEST-ACCOUNT").decode("ascii"),
+                    account_number_fingerprint=hashlib.sha256(b"A-TEST-ACCOUNT").hexdigest(),
+                    last_four="OUNT", account_holder_name="Test customer",
+                    currency="SGD", status="verified", is_default=True,
                 ),
                 Customer(user_id=customer_user.user_id, full_name="Vault Customer"),
                 Customer(user_id=other_user.user_id, full_name="Other Customer"),
@@ -138,16 +152,20 @@ def main() -> None:
 
         with client.session_transaction() as browser_session:
             csrf = browser_session["_csrf_token"]
-        bank_response = BankResponse(
+        bank_response = CardNetworkResponse(
             success=True,
-            message="Payment approved.",
+            message="Payment settled.",
             decision="approved",
             authorisation_id=1,
             signature_valid=True,
+            bank_code="BANKA",
+            payment_status="approved",
+            settlement_status="settled",
+            settlement_ref="SET-TEST",
         )
         real_network = os.getenv("TEST_REAL_CARD_NETWORK") == "1"
         bank_call = nullcontext() if real_network else patch(
-            "control.payment_control.request_authorisation", return_value=bank_response
+            "control.payment_control.request_payment", return_value=bank_response
         )
         with bank_call:
             confirmed = client.post(
@@ -159,10 +177,43 @@ def main() -> None:
         assert f"http://127.0.0.1:8000/payment-return/{transaction_ref}" in confirmed_html
         assert "%7Btransaction_ref%7D" not in confirmed_html
         assert db.session.get(Transaction, transaction_ref).status == "approved"
-        # Bank approval must not imply that money has been settled.
-        assert db.session.get(Transaction, transaction_ref).settlement_status == "not_started"
+        assert db.session.get(Transaction, transaction_ref).settlement_status == "settled"
+        assert db.session.get(Transaction, transaction_ref).merchant_bank_account_id is not None
         if real_network:
             assert db.session.get(Transaction, transaction_ref).bank_authorisation_ref.startswith("BANKA:")
+
+        second_headers = {**headers, "Idempotency-Key": "saved-vault-idempotency-0002"}
+        second = client.post(
+            "/api/v1/payment-intents",
+            json={"order_reference": "ORDER-VAULT-2", "amount": "10.00", "currency": "SGD"},
+            headers=second_headers,
+        )
+        assert second.status_code == 201, second.get_data(as_text=True)
+        second_ref = second.get_json()["transaction_ref"]
+        pending_result = CardNetworkResponse(
+            success=True, message="Payment pending.", decision="approved",
+            authorisation_id=2, signature_valid=True, bank_code="BANKA",
+            payment_status="pending", settlement_status="pending",
+            settlement_ref="SET-SECOND",
+        )
+        with patch("control.payment_control.request_payment", return_value=pending_result):
+            pending_checkout = client.post(
+                f"/api/v1/payment-intents/{second_ref}/confirm",
+                data={"_csrf_token": csrf, "vault_token_id": card.token_id},
+            )
+        assert pending_checkout.status_code == 202
+        assert db.session.get(Transaction, second_ref).settlement_status == "pending"
+        completed_result = CardNetworkResponse(
+            success=True, message="Payment settled.", decision="approved",
+            authorisation_id=2, signature_valid=True, bank_code="BANKA",
+            payment_status="approved", settlement_status="settled",
+            settlement_ref="SET-SECOND",
+        )
+        with patch("control.payment_control.resume_payment", return_value=completed_result):
+            reconciled = client.post(f"/api/v1/transactions/{second_ref}/reconcile", headers=headers)
+        assert reconciled.status_code == 200, reconciled.get_data(as_text=True)
+        assert reconciled.get_json()["settlement_status"] == "settled"
+        assert db.session.get(Transaction, second_ref).status == "approved"
         print("saved vault checkout passed")
 
 

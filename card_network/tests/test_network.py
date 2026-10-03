@@ -37,7 +37,7 @@ spec.loader.exec_module(gateway)
 class NetworkIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory()
+        cls.temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         cls.addClassCleanup(cls.temp.cleanup)
         cls.banks = {}
         cls.db_paths = {}
@@ -100,11 +100,15 @@ class NetworkIntegrationTests(unittest.TestCase):
         ref = "TXN-" + uuid.uuid4().hex
         return {"card_number": CARDS[letter], "transaction_ref": ref,
                 "idempotency_key": "IDEM-" + uuid.uuid4().hex,
+                "acquirer_bank_code": "BANK" + letter,
+                "acquirer_account_number": letter + "-TEST-ACCOUNT",
                 "amount": "100.00", "currency": "SGD", **overrides}
 
     def gateway_request(self, payload):
-        return gateway.request_authorisation(account_number=payload["card_number"],
+        return gateway.request_payment(card_number=payload["card_number"],
             transaction_ref=payload["transaction_ref"], idempotency_key=payload["idempotency_key"],
+            acquirer_bank_code=payload["acquirer_bank_code"],
+            acquirer_account_number=payload["acquirer_account_number"],
             amount=Decimal(payload["amount"]), currency=payload["currency"])
 
     def test_gateway_to_all_three_banks_and_status_after_network_restart(self):
@@ -144,10 +148,10 @@ class NetworkIntegrationTests(unittest.TestCase):
         self.assertFalse(unsupported.success)
 
     def test_authentication_and_validation(self):
-        self.assertEqual(self.client.post("/api/network/authorise", json=self.payload()).status_code, 401)
+        self.assertEqual(self.client.post("/api/network/process-payment", json=self.payload()).status_code, 401)
         self.assertEqual(self.client.get("/api/network/authorisation/TXN-unknown").status_code, 401)
         for updates in [{"amount": "Infinity"}, {"amount": "NaN"}, {"amount": "1.001"}, {"transaction_ref": 123}, {"card_number": None}]:
-            self.assertEqual(self.client.post("/api/network/authorise", json=self.payload(**updates), headers=self.headers).status_code, 400)
+            self.assertEqual(self.client.post("/api/network/process-payment", json=self.payload(**updates), headers=self.headers).status_code, 400)
 
     def test_settlement_account_verification_routes_to_each_bank(self):
         self.assertEqual(
@@ -185,22 +189,24 @@ class NetworkIntegrationTests(unittest.TestCase):
 
     def test_conflicting_retry_is_rejected_before_contacting_bank(self):
         payload = self.payload()
-        self.assertEqual(self.client.post("/api/network/authorise", json=payload, headers=self.headers).status_code, 200)
+        self.assertEqual(self.client.post("/api/network/process-payment", json=payload, headers=self.headers).status_code, 200)
         for updates in [{"amount": "200.00"}, {"card_number": CARDS["B"]}, {"transaction_ref": "TXN-CHANGED"}, {"idempotency_key": "IDEM-CHANGED"}]:
             with patch.object(self.app.extensions["card_network"], "_bank_call") as bank:
-                response = self.client.post("/api/network/authorise", json={**payload, **updates}, headers=self.headers)
+                response = self.client.post("/api/network/process-payment", json={**payload, **updates}, headers=self.headers)
                 self.assertEqual(response.status_code, 409)
                 bank.assert_not_called()
 
     def test_bank_timeout_can_be_retried_without_duplicate_authorisation(self):
         payload = self.payload()
         with patch("card_network.service.requests.request", side_effect=requests.Timeout):
-            response = self.client.post("/api/network/authorise", json=payload, headers=self.headers)
-            self.assertEqual(response.status_code, 503)
+            response = self.client.post("/api/network/process-payment", json=payload, headers=self.headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.get_json()["payment_status"], "pending")
         status = self.client.get("/api/network/authorisation/" + payload["transaction_ref"], headers=self.headers)
-        self.assertEqual(status.status_code, 404)
+        self.assertEqual(status.status_code, 200)
+        self.assertEqual(status.get_json()["payment_status"], "pending")
         for _ in range(2):
-            self.assertEqual(self.client.post("/api/network/authorise", json=payload, headers=self.headers).status_code, 200)
+            self.assertEqual(self.client.post("/api/network/process-payment", json=payload, headers=self.headers).status_code, 200)
         with closing(sqlite3.connect(self.db_paths["A"])) as conn:
             count = conn.execute("SELECT COUNT(*) FROM bank_authorisations WHERE transaction_ref=?", (payload["transaction_ref"],)).fetchone()[0]
             self.assertEqual(count, 1)
@@ -209,13 +215,16 @@ class NetworkIntegrationTests(unittest.TestCase):
         payload = self.payload()
         body = {"decision": "approved", "transaction_ref": payload["transaction_ref"], "authorisation_id": 1, "signature": "invalid"}
         with patch.object(self.app.extensions["card_network"], "_bank_call", return_value=body):
-            response = self.client.post("/api/network/authorise", json=payload, headers=self.headers)
+            response = self.client.post("/api/network/process-payment", json=payload, headers=self.headers)
             self.assertEqual(response.status_code, 502)
 
     def test_gateway_rejects_tampered_response_and_timeout(self):
         payload = self.payload()
-        body = {"transaction_ref": payload["transaction_ref"], "decision": "approved", "bank_code": "BANKA",
-                "authorisation_id": 1, "amount": "100.00", "currency": "SGD", "decline_reason": None}
+        body = {"transaction_ref": payload["transaction_ref"], "authorisation_decision": "approved",
+                "bank_code": "BANKA", "authorisation_id": 1, "amount": "100.00",
+                "currency": "SGD", "decline_reason": None, "payment_status": "approved",
+                "settlement_ref": "SET-TEST", "settlement_status": "settled",
+                "settlement_failure_code": None, "message": "Payment settled."}
         body["signature"] = signature(body, "test-network-signing")
         body["authorisation_id"] = 999
         with patch.object(gateway.requests, "request") as call:
@@ -243,7 +252,7 @@ class NetworkIntegrationTests(unittest.TestCase):
 
     def test_invalid_bank_credentials_do_not_approve(self):
         with patch.dict(self.banks["BANKA"], {"api_key": "wrong-api-key"}):
-            response = self.client.post("/api/network/authorise", json=self.payload(), headers=self.headers)
+            response = self.client.post("/api/network/process-payment", json=self.payload(), headers=self.headers)
             self.assertEqual(response.status_code, 502)
 
 

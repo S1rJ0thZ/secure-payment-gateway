@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     merchant_id           INT UNSIGNED NOT NULL,
     customer_id           INT UNSIGNED NULL,
     payment_method_id     INT UNSIGNED NULL,
+    merchant_bank_account_id INT UNSIGNED NULL,
     parent_transaction_ref VARCHAR(64) NULL,
     order_reference       VARCHAR(128) NOT NULL,
     merchant_return_url   VARCHAR(2048) NULL,
@@ -87,6 +88,9 @@ CREATE TABLE IF NOT EXISTS transactions (
     CONSTRAINT fk_transactions_customer FOREIGN KEY (customer_id) REFERENCES customers(user_id)
         ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT fk_transactions_method FOREIGN KEY (payment_method_id) REFERENCES payment_methods(method_id)
+        ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_transactions_settlement_account FOREIGN KEY (merchant_bank_account_id)
+        REFERENCES merchant_bank_accounts(merchant_bank_account_id)
         ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT fk_transactions_parent FOREIGN KEY (parent_transaction_ref) REFERENCES transactions(transaction_ref)
         ON DELETE RESTRICT ON UPDATE CASCADE

@@ -39,7 +39,8 @@ from boundary.security import client_ip_address
 from control.audit_log_control import record_audit_log
 from control.payment_control import (
     active_card_method,
-    authorise_vaulted_card_payment,
+    process_vaulted_card_payment,
+    reconcile_card_payment,
     get_active_vault_card,
     list_active_vault_cards,
 )
@@ -144,6 +145,9 @@ def _transaction_view(transaction: Transaction) -> dict:
         "currency": transaction.currency,
         "status": transaction.status,
         "failure_code": transaction.failure_code,
+        "settlement_status": transaction.settlement_status,
+        "settlement_ref": transaction.settlement_ref,
+        "settlement_failure_code": transaction.settlement_failure_code,
         "checkout_url": url_for("payment.checkout", transaction_ref=transaction.transaction_ref, _external=True),
         "expires_at": transaction.checkout_expires_at.isoformat() + "Z",
     }
@@ -261,7 +265,7 @@ def checkout(transaction_ref: str):
     # Check transaction record's status (Is there a record? Is it still pending?, Has it expired?)
     if transaction is None:
         abort(404)
-    if transaction.status != "pending" or transaction.checkout_expires_at < _utc_now():
+    if transaction.status not in {"pending", "unknown"} or transaction.checkout_expires_at < _utc_now():
         return render_template("payment_result.html", transaction=transaction, message="This payment link is no longer available."), 410
 
     # Check from session token if user exists and retreive their record
@@ -297,7 +301,7 @@ def confirm_payment_intent(transaction_ref: str):
     transaction = db.session.get(Transaction, transaction_ref)
     if transaction is None:
         abort(404)
-    if transaction.status != "pending" or transaction.checkout_expires_at < _utc_now():
+    if transaction.status not in {"pending", "unknown"} or transaction.checkout_expires_at < _utc_now():
         return render_template("payment_result.html", transaction=transaction, message="This payment can no longer be confirmed."), 409
 
     # The browser submits only an opaque vault token. Ownership and active
@@ -320,7 +324,7 @@ def confirm_payment_intent(transaction_ref: str):
         return render_template("payment_result.html", transaction=transaction, message="Card payments are not currently available."), 503
 
     # Authorize card payment
-    result = authorise_vaulted_card_payment(
+    result = process_vaulted_card_payment(
         transaction=transaction,
         customer_id=session["user_id"],
         token_id=selected_card.token_id,
@@ -339,7 +343,8 @@ def confirm_payment_intent(transaction_ref: str):
     )    
 
     # Render the payment result page
-    return render_template("payment_result.html", transaction=result.transaction or transaction, message=result.message), (200 if result.success else 409)
+    http_status = 200 if result.success else 202 if result.status == "unknown" else 409
+    return render_template("payment_result.html", transaction=result.transaction or transaction, message=result.message), http_status
 
 
 # Send merchant payment results
@@ -356,6 +361,18 @@ def merchant_transaction_status(transaction_ref: str):
         return _api_error("not_found", "The payment transaction was not found.", 404)
     
     return jsonify(_transaction_view(transaction))
+
+
+@payment_blueprint.post("/api/v1/transactions/<transaction_ref>/reconcile")
+def merchant_reconcile_transaction(transaction_ref: str):
+    merchant = _merchant_from_credentials()
+    if merchant is None:
+        return _api_error("invalid_credentials", "Merchant API credentials are not valid.", 401)
+    transaction = db.session.get(Transaction, transaction_ref)
+    if transaction is None or transaction.merchant_id != merchant.user_id:
+        return _api_error("not_found", "The payment transaction was not found.", 404)
+    result = reconcile_card_payment(transaction_ref)
+    return jsonify(_transaction_view(result.transaction or transaction))
 
 
 @payment_blueprint.post("/api/v1/tokens")

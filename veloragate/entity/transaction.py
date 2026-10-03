@@ -28,6 +28,11 @@ class Transaction(db.Model):
         db.ForeignKey("payment_methods.method_id", ondelete="RESTRICT", onupdate="CASCADE"),
         nullable=True,
     )
+    merchant_bank_account_id = db.Column(
+        INTEGER(unsigned=True),
+        db.ForeignKey("merchant_bank_accounts.merchant_bank_account_id", ondelete="RESTRICT", onupdate="CASCADE"),
+        nullable=True,
+    )
     parent_transaction_ref = db.Column(
         db.String(64),
         db.ForeignKey("transactions.transaction_ref", ondelete="RESTRICT", onupdate="CASCADE"),
