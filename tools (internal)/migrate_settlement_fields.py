@@ -8,7 +8,7 @@ import argparse
 import importlib.util
 from pathlib import Path
 
-from sqlalchemy import DateTime, Enum, String, create_engine, inspect, text
+from sqlalchemy import DateTime, Enum, Integer, String, create_engine, inspect, text
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +17,7 @@ COLUMNS = {
     "settlement_ref": "VARCHAR(100) NULL",
     "settled_at": "DATETIME NULL",
     "settlement_failure_code": "VARCHAR(100) NULL",
+    "merchant_bank_account_id": "INT UNSIGNED NULL",
 }
 
 
@@ -31,6 +32,8 @@ def validate_existing(columns):
                      and str(column["default"]).strip("'") == "not_started")
         elif name == "settled_at":
             valid = isinstance(datatype, DateTime) and column["nullable"]
+        elif name == "merchant_bank_account_id":
+            valid = isinstance(datatype, Integer) and column["nullable"]
         else:
             valid = isinstance(datatype, String) and datatype.length == 100 and column["nullable"]
         if not valid:
@@ -73,6 +76,17 @@ def main():
                     f"ADD COLUMN {name} {COLUMNS[name]}" for name in missing
                 )
                 conn.execute(text(statement))
+                conn.commit()
+            foreign_keys = inspect(conn).get_foreign_keys("transactions")
+            has_settlement_account_fk = any(
+                "merchant_bank_account_id" in key["constrained_columns"] for key in foreign_keys
+            )
+            if not has_settlement_account_fk:
+                conn.execute(text("""ALTER TABLE transactions
+                    ADD CONSTRAINT fk_transactions_settlement_account
+                    FOREIGN KEY (merchant_bank_account_id)
+                    REFERENCES merchant_bank_accounts(merchant_bank_account_id)
+                    ON DELETE RESTRICT ON UPDATE CASCADE"""))
                 conn.commit()
             schema = inspect(conn)
             final = {column["name"]: column for column in schema.get_columns("transactions")}

@@ -99,6 +99,10 @@ def main() -> None:
                 "simulated_bank_customers",
                 "simulated_bank_accounts",
                 "bank_authorisations",
+                "bank_debits",
+                "bank_reversals",
+                "bank_credits",
+                "bank_operation_results",
             },
         )
 

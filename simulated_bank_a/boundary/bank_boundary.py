@@ -8,9 +8,9 @@ cookie.
 from flask import Blueprint, jsonify, request
 
 from control.bank_control import (
-    authenticate_bank,
-    authorise_payment,
-    lookup_authorisation,
+    authenticate_client,
+    Authorisation,
+    AuthorisationResult,
     verify_account,
 )
 
@@ -18,25 +18,32 @@ from control.bank_control import (
 bank_blueprint = Blueprint("bank", __name__, url_prefix="/api/bank")
 
 
+# API Creedential VALIATION
 def _unauthorised():
     return jsonify({"error": "invalid_credentials", "message": "Bank credentials are not valid."}), 401
 
 
-def _authenticated_bank():
+# Check the API creds + Return our bank's details
+def _authenticated_client():
     """Resolve the calling bank from request headers."""
-    return authenticate_bank(
+    return authenticate_client(
         request.headers.get("X-Bank-Code", ""),
         request.headers.get("X-Bank-Api-Key", ""),
     )
 
 
+
+
+# API ROUTES
 @bank_blueprint.post("/authorise")
 def authorise():
     """Authorise a payment against a simulated bank account."""
-    bank = _authenticated_bank()
+    # Authenticate the client's API credentials and get our bank's details
+    bank = _authenticated_client()
     if bank is None:
         return _unauthorised()
 
+    # Check payload type is python dictionary
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         return (
@@ -44,9 +51,10 @@ def authorise():
             400,
         )
 
-    result = authorise_payment(
+    # Authorise payment + Check result
+    result: AuthorisationResult = Authorisation.authorise_payment(
         bank=bank,
-        account_number=payload.get("account_number", ""),
+        card_number=payload.get("card_number", ""),
         transaction_ref=payload.get("transaction_ref", ""),
         idempotency_key=payload.get("idempotency_key", ""),
         raw_amount=payload.get("amount"),
@@ -56,6 +64,7 @@ def authorise():
     if not result.success:
         return jsonify({"error": "invalid_request", "message": result.message}), 400
 
+    # Return decision result
     return jsonify(
         {
             "decision": result.decision,
@@ -68,10 +77,12 @@ def authorise():
     )
 
 
+# api/bank/accounts
+# Verify account
 @bank_blueprint.post("/accounts/verify")
 def account_verification():
     """Verify merchant settlement-account details for a trusted network caller."""
-    if _authenticated_bank() is None:
+    if _authenticated_client() is None:
         return _unauthorised()
 
     payload = request.get_json(silent=True)
@@ -81,6 +92,7 @@ def account_verification():
     result = verify_account(
         payload.get("account_number", ""), payload.get("account_holder_name", "")
     )
+
     if not result.success:
         return jsonify({"error": "invalid_request", "message": result.message}), 400
     return jsonify(
@@ -93,14 +105,17 @@ def account_verification():
     )
 
 
+
+
+# Verify authorisation status (Called when authorisation result fails to reach client)
 @bank_blueprint.get("/authorisation/<transaction_ref>")
 def authorisation_status(transaction_ref: str):
     """Return the recorded authorisation decision for a transaction."""
-    bank = _authenticated_bank()
+    bank = _authenticated_client()
     if bank is None:
         return _unauthorised()
 
-    record = lookup_authorisation(transaction_ref)
+    record = Authorisation.lookup_authorisation(transaction_ref)
     if record is None:
         return (
             jsonify(

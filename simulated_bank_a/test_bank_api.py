@@ -9,10 +9,9 @@ from werkzeug.security import generate_password_hash  # noqa: E402
 
 from app import create_app  # noqa: E402
 from control.bank_control import (  # noqa: E402
-    authenticate_bank,
-    authorise_payment,
-    lookup_authorisation,
-    verify_signature,
+    authenticate_client as authenticate_bank,
+    Authorisation,
+    Signature,
 )
 from database import db  # noqa: E402
 from entity.simulated_bank import (  # noqa: E402
@@ -20,6 +19,14 @@ from entity.simulated_bank import (  # noqa: E402
     SimulatedBankAccount,
     SimulatedBankCustomer,
 )
+
+
+def authorise_payment(*, account_number, **kwargs):
+    return Authorisation.authorise_payment(card_number=account_number, **kwargs)
+
+
+lookup_authorisation = Authorisation.lookup_authorisation
+verify_signature = Signature.verify_signature
 
 
 PASSED = 0
@@ -99,6 +106,10 @@ def main() -> None:
                 "simulated_bank_customers",
                 "simulated_bank_accounts",
                 "bank_authorisations",
+                "bank_debits",
+                "bank_reversals",
+                "bank_credits",
+                "bank_operation_results",
             },
         )
 
@@ -370,7 +381,7 @@ def main() -> None:
         http_result = client.post(
             "/api/bank/authorise",
             json={
-                "account_number": "SIM0000000001",
+                "card_number": "SIM0000000001",
                 "transaction_ref": "TXN-000010",
                 "idempotency_key": "IDEM-000010",
                 "amount": "25.00",

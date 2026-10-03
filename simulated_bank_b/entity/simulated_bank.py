@@ -85,3 +85,100 @@ class BankAuthorisation(db.Model):
     decline_reason = db.Column(db.String(100))
     signature = db.Column(db.String(64), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.current_timestamp())
+
+
+class BankDebit(db.Model):
+    """A completed debit of the account linked to an authorisation."""
+
+    __tablename__ = "bank_debits"
+
+    debit_id = db.Column(INTEGER(unsigned=True), primary_key=True, autoincrement=True)
+    debit_op_key = db.Column(db.String(64), unique=True, nullable=False)
+    authorisation_id = db.Column(
+        INTEGER(unsigned=True),
+        db.ForeignKey(
+            "bank_authorisations.authorisation_id",
+            name="fk_debits_authorisation",
+            ondelete="RESTRICT",
+            onupdate="RESTRICT",
+        ),
+        unique=True,
+        nullable=False,
+    )
+    amount = db.Column(db.Numeric(12, 2), nullable=False)
+    currency = db.Column(db.CHAR(3), nullable=False)
+    signature = db.Column(db.String(64), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.current_timestamp())
+
+    __table_args__ = (
+        db.CheckConstraint("amount > 0", name="ck_debits_amount"),
+        {"mysql_engine": "InnoDB"},
+    )
+
+
+class BankReversal(db.Model):
+    """A completed reversal of one debit."""
+
+    __tablename__ = "bank_reversals"
+
+    reversal_id = db.Column(INTEGER(unsigned=True), primary_key=True, autoincrement=True)
+    reversal_op_key = db.Column(db.String(64), unique=True, nullable=False)
+    debit_id = db.Column(
+        INTEGER(unsigned=True),
+        db.ForeignKey(
+            "bank_debits.debit_id",
+            name="fk_reversals_debit",
+            ondelete="RESTRICT",
+            onupdate="RESTRICT",
+        ),
+        unique=True,
+        nullable=False,
+    )
+    signature = db.Column(db.String(64), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.current_timestamp())
+
+    __table_args__ = {"mysql_engine": "InnoDB"}
+
+
+class BankCredit(db.Model):
+    """A completed credit to a simulated bank account."""
+
+    __tablename__ = "bank_credits"
+
+    credit_id = db.Column(INTEGER(unsigned=True), primary_key=True, autoincrement=True)
+    credit_op_key = db.Column(db.String(64), unique=True, nullable=False)
+    settlement_ref = db.Column(db.String(64), unique=True, nullable=False)
+    account_id = db.Column(
+        INTEGER(unsigned=True),
+        db.ForeignKey(
+            "simulated_bank_accounts.account_id",
+            name="fk_credits_bank_account",
+            ondelete="RESTRICT",
+            onupdate="RESTRICT",
+        ),
+        nullable=False,
+    )
+    amount = db.Column(db.Numeric(12, 2), nullable=False)
+    currency = db.Column(db.CHAR(3), nullable=False)
+    signature = db.Column(db.String(64), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.current_timestamp())
+
+    __table_args__ = (
+        db.CheckConstraint("amount > 0", name="ck_credits_amount"),
+        {"mysql_engine": "InnoDB"},
+    )
+
+
+class BankOperationResult(db.Model):
+    """A durable response for every completed or declined operation key."""
+
+    __tablename__ = "bank_operation_results"
+
+    operation_key = db.Column(db.String(64), primary_key=True)
+    action = db.Column(db.Enum("debit", "credit", "reversal"), nullable=False)
+    request_hash = db.Column(db.CHAR(64), nullable=False)
+    status = db.Column(db.Enum("completed", "declined"), nullable=False)
+    response_json = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.current_timestamp())
+
+    __table_args__ = {"mysql_engine": "InnoDB"}
