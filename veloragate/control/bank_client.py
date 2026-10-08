@@ -10,8 +10,27 @@ import os
 import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from urllib.parse import urlparse
 
 import requests
+
+
+def tls_verify_for(url: str) -> bool | str:
+    """Use the local FYP Root CA for HTTPS and normal defaults for HTTP tests."""
+    if urlparse(url).scheme.lower() != "https":
+        return True
+    default_ca = (
+        Path(__file__).resolve().parents[2]
+        / "certificates"
+        / "local"
+        / "ca"
+        / "fyp-root-ca.crt"
+    )
+    ca_file = Path(os.getenv("TLS_CA_CERT_FILE", default_ca))
+    if not ca_file.is_file():
+        raise RuntimeError(f"The TLS Root CA certificate was not found: {ca_file}")
+    return str(ca_file)
 
 
 # Custom CardNetworkResponse datatype
@@ -44,7 +63,9 @@ def _call(method, path, *, transaction_ref, payload=None):
         return CardNetworkResponse(False, "Card network credentials are not configured.")
 
     # Get the Card Network's URL
-    url = os.getenv("CARD_NETWORK_API_URL", "http://127.0.0.1:5004/api/network").rstrip("/")
+    url = os.getenv(
+        "CARD_NETWORK_API_URL", "https://card-network.test:5004/api/network"
+    ).rstrip("/")
 
 
     # Send HTTP request to card network
@@ -53,9 +74,10 @@ def _call(method, path, *, transaction_ref, payload=None):
             method, url + path,
             headers={"X-Card-Network-Api-Key": api_key},
             json=payload, timeout=(3, 20), allow_redirects=False,
+            verify=tls_verify_for(url),
         )
 
-    except requests.RequestException:
+    except (requests.RequestException, RuntimeError):
         return CardNetworkResponse(False, "The card network result is unknown. Check status before retrying.")
 
     # Check HTTP status code if not ok

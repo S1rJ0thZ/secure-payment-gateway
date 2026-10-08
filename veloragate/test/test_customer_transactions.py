@@ -3,7 +3,7 @@
 import os
 import sys
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -48,8 +48,8 @@ class CustomerTransactionTests(unittest.TestCase):
         db.session.add_all([
             Merchant(user_id=merchant_user.user_id, uen="CUSTOMER-HISTORY-UEN",
                      business_name="History Merchant", business_type="test"),
-            Customer(user_id=customer_user.user_id, full_name="History Customer"),
-            Customer(user_id=other_customer_user.user_id, full_name="Other Customer"),
+            Customer(user_id=customer_user.user_id, full_name="History Customer", date_of_birth=date(1990, 4, 12)),
+            Customer(user_id=other_customer_user.user_id, full_name="Other Customer", date_of_birth=date(1988, 9, 23)),
         ])
         method = PaymentMethod(
             method_code="card", method_type="credit_card",

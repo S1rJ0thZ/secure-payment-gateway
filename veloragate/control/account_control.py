@@ -3,11 +3,11 @@ from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from werkzeug.security import check_password_hash, generate_password_hash
 import bcrypt       # Change the password hashing algo (Better against offline dictionary attacks)
 
 from control.acra_control import verify_acra_business
 from control.audit_log_control import record_audit_log
+from control.merchant_category_control import is_valid_merchant_business_type
 from database import db
 from entity.admin import Admin
 from entity.customer import Customer
@@ -103,7 +103,6 @@ def update_merchant_profile(
     uen: str,
     business_type: str,
     email: str,
-    poc: str,
     phone_num: str,
     ip_address: str | None = None,
 ) -> AccountResult:
@@ -111,7 +110,6 @@ def update_merchant_profile(
     uen = _clean(uen).upper()
     business_type = _clean(business_type)
     email = _clean(email).lower()
-    poc = _clean(poc)
     phone_num = _clean(phone_num)
 
     if not business_name:
@@ -124,10 +122,8 @@ def update_merchant_profile(
         return AccountResult(False, "UEN must be 100 characters or fewer.")
     if not business_type:
         return AccountResult(False, "Business type is required.")
-    if len(business_type) > 100:
-        return AccountResult(False, "Business type must be 100 characters or fewer.")
-    if len(poc) > 200:
-        return AccountResult(False, "Contact person must be 200 characters or fewer.")
+    if not is_valid_merchant_business_type(business_type):
+        return AccountResult(False, "Select a valid business type.")
     if error := _validate_contact(email, phone_num):
         return AccountResult(False, error)
 
@@ -148,7 +144,6 @@ def update_merchant_profile(
         merchant.business_name = business_name
         merchant.uen = uen
         merchant.business_type = business_type
-        merchant.poc = poc or None
         db.session.commit()
         record_audit_log(
             action="profile.updated",
@@ -239,9 +234,12 @@ def change_password(
         if user is None:
             return AccountResult(False, "Account could not be found.")
 
-        # Hash current password and check record
+        # Account passwords are stored with bcrypt, so verify with bcrypt too.
         try:
-            current_is_valid = check_password_hash(user.password_hash, current_password)
+            current_is_valid = bcrypt.checkpw(
+                current_password.encode("utf-8"),
+                user.password_hash.encode("utf-8"),
+            )
         except (TypeError, ValueError):
             current_is_valid = False
 
@@ -250,9 +248,10 @@ def change_password(
         if current_password == new_password:
             return AccountResult(False, "New password must be different from your current password.")
 
-        # Hash and store new password
-        user.password_hash = bcrypt.hashpw(new_password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")      # Change this first to use new bcrypt hashing algo
-        # old: generate_password_hash(new_password)       
+        # Hash and store the new password with a fresh bcrypt salt.
+        user.password_hash = bcrypt.hashpw(
+            new_password.encode("utf-8"), bcrypt.gensalt()
+        ).decode("utf-8")
         db.session.commit()
 
         record_audit_log(

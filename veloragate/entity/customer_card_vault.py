@@ -40,6 +40,10 @@ class CustomerCardVault(db.Model):
         db.DateTime, nullable=False, server_default=db.func.current_timestamp()
     )
 
+    # UTC time of the latest scored payment attempt made with this card. The
+    # fraud model uses it to derive transaction velocity without storing PANs.
+    last_transaction_at = db.Column(db.DateTime, nullable=True)
+
     __table_args__ = (
         db.UniqueConstraint("customer_id", "pan_fingerprint", name="uq_vault_customer_pan"),
     )

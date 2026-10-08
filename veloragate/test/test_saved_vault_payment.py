@@ -5,7 +5,7 @@ import sys
 import hashlib
 import base64
 from contextlib import nullcontext
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -24,9 +24,15 @@ from werkzeug.security import generate_password_hash  # noqa: E402
 
 from app import app  # noqa: E402
 from control.bank_client import CardNetworkResponse  # noqa: E402
-from control.payment_control import get_active_vault_card, vault_card  # noqa: E402
+from control.fraud_model_control import FraudModelResult  # noqa: E402
+from control.payment_control import (  # noqa: E402
+    get_active_vault_card,
+    seconds_since_previous_card_transaction,
+    vault_card,
+)
 from database import db  # noqa: E402
 from entity.customer import Customer  # noqa: E402
+from entity.fraud_assessment import FraudAssessment  # noqa: E402
 from entity.merchant import Merchant  # noqa: E402
 from entity.merchant_bank_account import MerchantBankAccount  # noqa: E402
 from entity.merchant_api_key import MerchantAPIKey  # noqa: E402
@@ -64,7 +70,7 @@ def main() -> None:
                     user_id=merchant_user.user_id,
                     uen="TEST-UEN",
                     business_name="Vault Test Merchant",
-                    business_type="test",
+                    business_type="shopping_net",
                 ),
                 MerchantBankAccount(
                     merchant_id=merchant_user.user_id,
@@ -75,8 +81,8 @@ def main() -> None:
                     last_four="OUNT", account_holder_name="Test customer",
                     currency="SGD", status="verified", is_default=True,
                 ),
-                Customer(user_id=customer_user.user_id, full_name="Vault Customer"),
-                Customer(user_id=other_user.user_id, full_name="Other Customer"),
+                Customer(user_id=customer_user.user_id, full_name="Vault Customer", date_of_birth=date(1991, 3, 8)),
+                Customer(user_id=other_user.user_id, full_name="Other Customer", date_of_birth=date(1987, 11, 19)),
                 MerchantAPIKey(
                     merchant_id=merchant_user.user_id,
                     client_id="saved-vault-test-client",
@@ -111,6 +117,19 @@ def main() -> None:
         assert get_active_vault_card(
             customer_id=customer_user.user_id, token_id=other_card.token_id
         ) is None
+        reference_time = datetime(2026, 1, 1, 12, 0, 0)
+        assert seconds_since_previous_card_transaction(
+            card, transaction_time=reference_time
+        ) == -1
+        card.last_transaction_at = reference_time - timedelta(seconds=90)
+        assert seconds_since_previous_card_transaction(
+            card, transaction_time=reference_time
+        ) == 90
+        card.last_transaction_at = reference_time + timedelta(seconds=1)
+        assert seconds_since_previous_card_transaction(
+            card, transaction_time=reference_time
+        ) == -1
+        card.last_transaction_at = None
 
         client = app.test_client()
         headers = {
@@ -179,6 +198,10 @@ def main() -> None:
         assert db.session.get(Transaction, transaction_ref).status == "approved"
         assert db.session.get(Transaction, transaction_ref).settlement_status == "settled"
         assert db.session.get(Transaction, transaction_ref).merchant_bank_account_id is not None
+        assert db.session.get(Transaction, transaction_ref).seconds_since_previous_transaction == -1
+        db.session.refresh(card)
+        assert card.last_transaction_at is not None
+        first_card_transaction_at = card.last_transaction_at
         if real_network:
             assert db.session.get(Transaction, transaction_ref).bank_authorisation_ref.startswith("BANKA:")
 
@@ -203,6 +226,12 @@ def main() -> None:
             )
         assert pending_checkout.status_code == 202
         assert db.session.get(Transaction, second_ref).settlement_status == "pending"
+        second_gap = db.session.get(
+            Transaction, second_ref
+        ).seconds_since_previous_transaction
+        assert second_gap is not None and second_gap >= 0
+        db.session.refresh(card)
+        assert card.last_transaction_at >= first_card_transaction_at
         completed_result = CardNetworkResponse(
             success=True, message="Payment settled.", decision="approved",
             authorisation_id=2, signature_valid=True, bank_code="BANKA",
@@ -214,6 +243,65 @@ def main() -> None:
         assert reconciled.status_code == 200, reconciled.get_data(as_text=True)
         assert reconciled.get_json()["settlement_status"] == "settled"
         assert db.session.get(Transaction, second_ref).status == "approved"
+
+        third_headers = {**headers, "Idempotency-Key": "saved-vault-idempotency-0003"}
+        third = client.post(
+            "/api/v1/payment-intents",
+            json={"order_reference": "ORDER-VAULT-3", "amount": "25.00", "currency": "SGD"},
+            headers=third_headers,
+        )
+        third_ref = third.get_json()["transaction_ref"]
+        otp_model_result = FraudModelResult(
+            risk_score=0.70,
+            decision="otp",
+            model_name="XGBoost",
+            model_version="fraud-v1",
+            otp_threshold=0.5595164895057678,
+            review_threshold=0.9684829711914062,
+            feature_snapshot={
+                "category": "shopping_net", "amt": 25.0, "hour": 12,
+                "minute": 0, "second": 0, "day_of_week": 1, "month": 10,
+                "age": 35, "seconds_since_previous_transaction": 1.0,
+            },
+        )
+        with (
+            patch("control.payment_control.score_payment", return_value=otp_model_result),
+            patch("boundary.payment_boundary.create_otp", return_value=(True, "OTP successfully issued")),
+            patch("control.payment_control.request_payment") as premature_network_call,
+        ):
+            challenged = client.post(
+                f"/api/v1/payment-intents/{third_ref}/confirm",
+                data={"_csrf_token": csrf, "vault_token_id": card.token_id},
+            )
+        assert challenged.status_code == 302
+        assert challenged.headers["Location"].endswith(f"/checkout/{third_ref}/otp")
+        premature_network_call.assert_not_called()
+        assert db.session.get(Transaction, third_ref).status == "requires_otp"
+        assert client.get(f"/checkout/{third_ref}/otp").status_code == 200
+
+        otp_bank_response = CardNetworkResponse(
+            success=True, message="Payment settled.", decision="approved",
+            authorisation_id=3, signature_valid=True, bank_code="BANKA",
+            payment_status="approved", settlement_status="settled",
+            settlement_ref="SET-OTP",
+        )
+        with (
+            patch("boundary.payment_boundary.validate_otp", return_value=True),
+            patch("control.payment_control.request_payment", return_value=otp_bank_response) as otp_network_call,
+        ):
+            otp_completed = client.post(
+                f"/checkout/{third_ref}/otp",
+                data={"_csrf_token": csrf, "otp": "123456"},
+            )
+        assert otp_completed.status_code == 200
+        otp_network_call.assert_called_once()
+        assert db.session.get(Transaction, third_ref).status == "approved"
+        assessment_count = db.session.scalar(
+            db.select(db.func.count(FraudAssessment.assessment_id)).where(
+                FraudAssessment.transaction_ref == third_ref
+            )
+        )
+        assert assessment_count == 1
         print("saved vault checkout passed")
 
 

@@ -18,7 +18,7 @@ app.config["SECRET_KEY"] = os.getenv("MERCHANT_SECRET_KEY") or secrets.token_hex
 app.config["SESSION_COOKIE_NAME"] = "external_merchant_session"
 
 PAYMENT_GATEWAY_URL = os.getenv(
-    "PAYMENT_GATEWAY_URL", "http://127.0.0.1:5000/api/v1/payment-intents"
+    "PAYMENT_GATEWAY_URL", "https://veloragate.test:5000/api/v1/payment-intents"
 )
 VELORAGATE_CLIENT_ID = os.getenv("VELORAGATE_CLIENT_ID", "")
 VELORAGATE_CLIENT_SECRET = os.getenv("VELORAGATE_CLIENT_SECRET", "")
@@ -28,6 +28,7 @@ PRODUCTS = [
     {"id": 2, "name": "Mock Smart Watch", "price": Decimal("59.50")},
     {"id": 3, "name": "Mock Bluetooth Speaker", "price": Decimal("25.00")},
     {"id": 4, "name": "Mock USB-C Hub", "price": Decimal("18.90")},
+    {"id": 5, "name": "Fraud Screening Demo Item", "price": Decimal("1000.00")},
 ]
 PRODUCTS_BY_ID = {product["id"]: product for product in PRODUCTS}
 
@@ -37,6 +38,38 @@ def env_flag(name, default=False):
     if value is None:
         return default
     return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def tls_context() -> tuple[str, str]:
+    """Return the merchant service's local TLS certificate and key paths."""
+    certificate_directory = Path(__file__).resolve().parents[1] / "certificates" / "local" / "merchant"
+    certificate = Path(os.getenv(
+        "MERCHANT_TLS_CERT_FILE", certificate_directory / "merchant.crt"
+    ))
+    private_key = Path(os.getenv(
+        "MERCHANT_TLS_KEY_FILE", certificate_directory / "merchant.key"
+    ))
+    missing = [str(path) for path in (certificate, private_key) if not path.is_file()]
+    if missing:
+        raise RuntimeError("Missing merchant TLS file(s): " + ", ".join(missing))
+    return str(certificate), str(private_key)
+
+
+def tls_verify_for(url: str) -> bool | str:
+    """Use the local FYP Root CA when calling an HTTPS service."""
+    if urlparse(url).scheme.lower() != "https":
+        return True
+    default_ca = (
+        Path(__file__).resolve().parents[1]
+        / "certificates"
+        / "local"
+        / "ca"
+        / "fyp-root-ca.crt"
+    )
+    ca_file = Path(os.getenv("TLS_CA_CERT_FILE", default_ca))
+    if not ca_file.is_file():
+        raise RuntimeError(f"The TLS Root CA certificate was not found: {ca_file}")
+    return str(ca_file)
 
 
 def veloragate_is_enabled():
@@ -189,6 +222,7 @@ def process_veloragate_payment():
             json=payload,
             headers=headers,
             timeout=(3.05, 10),
+            verify=tls_verify_for(PAYMENT_GATEWAY_URL),
         )
 
         # Transform the json response (in HTTP response body) to python dictionary and check the type
@@ -196,7 +230,7 @@ def process_veloragate_payment():
         if not isinstance(result, dict):
             raise ValueError("Gateway response must be a JSON object.")
         
-    except (requests.RequestException, ValueError):
+    except (requests.RequestException, RuntimeError, ValueError):
         app.logger.exception("Payment gateway request failed")
         result = {
             "status": "fail",
@@ -265,6 +299,7 @@ def payment_return(transaction_ref):
                 "X-Client-Secret": VELORAGATE_CLIENT_SECRET,
             },
             timeout=(3.05, 10),
+            verify=tls_verify_for(PAYMENT_GATEWAY_URL),
         )
 
         response.raise_for_status() # Throws error if reponse from VeloraGate is invalid
@@ -274,7 +309,7 @@ def payment_return(transaction_ref):
         if not isinstance(result, dict):
             raise ValueError("Gateway response must be a JSON object.")
         
-    except (requests.RequestException, ValueError):
+    except (requests.RequestException, RuntimeError, ValueError):
         app.logger.exception("Payment-status request failed")
         return render_template(
             "results.html",
@@ -305,4 +340,9 @@ def payment_return(transaction_ref):
 
 if __name__ == "__main__":
     port = int(os.getenv("MERCHANT_PORT", "8000"))
-    app.run(port=port, debug=env_flag("FLASK_DEBUG"))
+    app.run(
+        host="127.0.0.1",
+        port=port,
+        ssl_context=tls_context(),
+        debug=env_flag("FLASK_DEBUG"),
+    )

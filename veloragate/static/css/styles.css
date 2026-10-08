@@ -181,6 +181,9 @@ img, svg { display: block; }
 .form-field { display: grid; align-content: start; gap: 7px; }
 .form-field.full { grid-column: 1 / -1; }
 .form-field label { color: #4b5668; font-size: 12px; font-weight: 700; }
+.test-card-form { margin-top: 18px; }
+.test-card-details { margin-top: 16px; }
+.test-card-submit { margin-top: 18px; }
 .input-wrap { position: relative; }
 .input, select.input, textarea.input {
   width: 100%; min-height: 44px; border: 1px solid var(--border-strong); border-radius: 9px; background: #fff; color: var(--text); padding: 11px 13px; outline: none; transition: border .18s ease, box-shadow .18s ease, background .18s ease;

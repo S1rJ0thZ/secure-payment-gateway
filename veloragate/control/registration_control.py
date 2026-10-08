@@ -1,5 +1,6 @@
 import re
 from dataclasses import dataclass
+from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -10,6 +11,7 @@ from werkzeug.security import generate_password_hash
 
 from control.acra_control import verify_acra_business
 from control.audit_log_control import record_audit_log
+from control.merchant_category_control import is_valid_merchant_business_type
 from control.otp_control import validate_otp
 from database import db
 from entity.customer import Customer
@@ -93,6 +95,7 @@ def _email_is_taken(email: str) -> bool:
 def register_customer(
     *,
     full_name: str,
+    birth_date: str,
     email: str,
     phone_num: str,
     password: str,
@@ -102,6 +105,7 @@ def register_customer(
 ) -> RegistrationResult:
     """Create the users + customers rows in one database transaction."""
     full_name = _clean(full_name)
+    birth_date = _clean(birth_date)
     email = _clean(email).lower()
     phone_num = _clean(phone_num)
 
@@ -117,6 +121,20 @@ def register_customer(
         return RegistrationResult(False, "Full name is required.")
     if len(full_name) > 150:
         return RegistrationResult(False, "Full name must be 150 characters or fewer.")
+    if not birth_date:
+        return RegistrationResult(False, "Date of birth is required.")
+    try:
+        parsed_birth_date = date.fromisoformat(birth_date)
+    except ValueError:
+        return RegistrationResult(False, "Enter a valid date of birth.")
+    today = date.today()
+    age = today.year - parsed_birth_date.year - (
+        (today.month, today.day) < (parsed_birth_date.month, parsed_birth_date.day)
+    )
+    if parsed_birth_date > today or age < 18:
+        return RegistrationResult(False, "You must be at least 18 years old to register.")
+    if age > 120:
+        return RegistrationResult(False, "Enter a valid date of birth.")
     if not accepted_terms:
         return RegistrationResult(False, "You must accept the Terms of Service and Privacy Notice.")
 
@@ -133,7 +151,13 @@ def register_customer(
         )
         db.session.add(user)
         db.session.flush()
-        db.session.add(Customer(user_id=user.user_id, full_name=full_name))
+        db.session.add(
+            Customer(
+                user_id=user.user_id,
+                full_name=full_name,
+                date_of_birth=parsed_birth_date,
+            )
+        )
         db.session.commit()
         record_audit_log(
             action="account.registered",
@@ -162,7 +186,6 @@ def register_merchant(
     uen: str,
     business_type: str,
     email: str,
-    poc: str,
     phone_num: str,
     password: str,
     confirm_password: str,
@@ -173,7 +196,6 @@ def register_merchant(
     uen = _clean(uen).upper()
     business_type = _clean(business_type)
     email = _clean(email).lower()
-    poc = _clean(poc)
     phone_num = _clean(phone_num)
 
     common_error = _validate_common(
@@ -194,11 +216,8 @@ def register_merchant(
         return RegistrationResult(False, "UEN must be 100 characters or fewer.")
     if not business_type:
         return RegistrationResult(False, "Business type is required.")
-    if len(business_type) > 100:
-        return RegistrationResult(False, "Business type must be 100 characters or fewer.")
-    if len(poc) > 200:
-        return RegistrationResult(False, "Contact person must be 200 characters or fewer.")
-
+    if not is_valid_merchant_business_type(business_type):
+        return RegistrationResult(False, "Select a valid business type.")
     acra_result = verify_acra_business(uen=uen, business_name=business_name)
     if not acra_result.verified:
         return RegistrationResult(False, acra_result.message)
@@ -222,7 +241,6 @@ def register_merchant(
                 uen=uen,
                 business_name=business_name,
                 business_type=business_type,
-                poc=poc or None,
             )
         )
         db.session.commit()

@@ -1,3 +1,4 @@
+from datetime import date
 from urllib.parse import urlparse
 
 from flask import Blueprint, flash, redirect, render_template, request, session, url_for
@@ -23,6 +24,23 @@ from entity.user import User
 customer_blueprint = Blueprint("customer", __name__)
 
 
+def _years_ago(years: int) -> date:
+    """Return today's date a number of years ago, clamping leap day."""
+    today = date.today()
+    try:
+        return today.replace(year=today.year - years)
+    except ValueError:
+        return today.replace(year=today.year - years, day=28)
+
+
+def _registration_template():
+    return render_template(
+        "register-customer.html",
+        youngest_birth_date=_years_ago(18).isoformat(),
+        oldest_birth_date=_years_ago(120).isoformat(),
+    )
+
+
 def _safe_local_return_path(value: str | None) -> str | None:
     """Allow payment-method setup to return only to an internal checkout URL."""
     if not value:
@@ -36,10 +54,11 @@ def _safe_local_return_path(value: str | None) -> str | None:
 @customer_blueprint.route("/register/customer", methods=["GET", "POST"])
 def register():
     if request.method == "GET":
-        return render_template("register-customer.html")
+        return _registration_template()
 
     result = register_customer(
         full_name=request.form.get("full_name", ""),
+        birth_date=request.form.get("birth_date", ""),
         email=request.form.get("email", ""),
         phone_num=request.form.get("phone_num", ""),
         password=request.form.get("password", ""),
@@ -52,7 +71,7 @@ def register():
         return begin_email_verification(result.user)
 
     flash(result.message, "error")
-    return render_template("register-customer.html"), 400
+    return _registration_template(), 400
 
 
 @customer_blueprint.get("/customer")

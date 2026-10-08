@@ -37,7 +37,9 @@ from werkzeug.security import check_password_hash
 from boundary.login_boundary import role_required
 from boundary.security import client_ip_address
 from control.audit_log_control import record_audit_log
+from control.otp_control import create_otp, validate_otp
 from control.payment_control import (
+    PaymentResult,
     active_card_method,
     process_vaulted_card_payment,
     reconcile_card_payment,
@@ -265,7 +267,7 @@ def checkout(transaction_ref: str):
     # Check transaction record's status (Is there a record? Is it still pending?, Has it expired?)
     if transaction is None:
         abort(404)
-    if transaction.status not in {"pending", "unknown"} or transaction.checkout_expires_at < _utc_now():
+    if transaction.status not in {"pending", "unknown", "requires_otp"} or transaction.checkout_expires_at < _utc_now():
         return render_template("payment_result.html", transaction=transaction, message="This payment link is no longer available."), 410
 
     # Check from session token if user exists and retreive their record
@@ -282,6 +284,13 @@ def checkout(transaction_ref: str):
         #   redirect(url, next)
         #       * next    --> Set the next path after rendering the current page
         return redirect(url_for("auth.login", next=next_path))
+
+    if transaction.status == "requires_otp":
+        if transaction.customer_id != user.user_id:
+            abort(404)
+        return redirect(
+            url_for("payment.verify_payment_otp", transaction_ref=transaction_ref)
+        )
     
     # Render checkout page with cards that belong only to this signed-in customer.
     return render_template(
@@ -331,6 +340,28 @@ def confirm_payment_intent(transaction_ref: str):
         payment_method=payment_method,
     )
 
+    if result.status == "requires_otp":
+        otp_created, otp_message = create_otp(
+            session["user_id"],
+            tx_ref=transaction_ref,
+            ip_address=client_ip_address(),
+        )
+        if not otp_created:
+            transaction.status = "unknown"
+            transaction.failure_code = "otp_delivery_failed"
+            try:
+                db.session.commit()
+            except SQLAlchemyError:
+                db.session.rollback()
+            result = PaymentResult(
+                False,
+                "unknown",
+                "The verification code could not be delivered. Please try again.",
+                transaction,
+            )
+        else:
+            flash(otp_message, "success")
+
     # Record audit log of payment
     record_audit_log(
         action=f"payment.{result.status}",
@@ -340,11 +371,105 @@ def confirm_payment_intent(transaction_ref: str):
         entity_id=transaction_ref,
         ip_address=client_ip_address(),
         metadata={"result": result.status},
-    )    
+    )
+
+    if result.status == "requires_otp":
+        return redirect(
+            url_for("payment.verify_payment_otp", transaction_ref=transaction_ref)
+        )
 
     # Render the payment result page
     http_status = 200 if result.success else 202 if result.status == "unknown" else 409
     return render_template("payment_result.html", transaction=result.transaction or transaction, message=result.message), http_status
+
+
+@payment_blueprint.route("/checkout/<transaction_ref>/otp", methods=["GET", "POST"])
+@role_required("customer")
+def verify_payment_otp(transaction_ref: str):
+    transaction = db.session.get(Transaction, transaction_ref)
+    if transaction is None or transaction.customer_id != session["user_id"]:
+        abort(404)
+    if transaction.checkout_expires_at < _utc_now():
+        transaction.status = "cancelled"
+        transaction.failure_code = "checkout_expired"
+        db.session.commit()
+        return render_template(
+            "payment_result.html",
+            transaction=transaction,
+            message="This payment verification has expired.",
+        ), 410
+    if transaction.status != "requires_otp":
+        return render_template(
+            "payment_result.html",
+            transaction=transaction,
+            message="This payment is not waiting for a verification code.",
+        ), 409
+
+    if request.method == "GET":
+        return render_template("verify-payment.html", transaction=transaction)
+
+    otp = request.form.get("otp", "").strip()
+    if len(otp) != 6 or not otp.isdigit():
+        flash("The verification code must contain exactly six digits.", "error")
+        return render_template("verify-payment.html", transaction=transaction), 400
+    if not validate_otp(
+        session["user_id"], otp, tx_ref=transaction_ref
+    ):
+        flash("The verification code is incorrect, expired, or inactive.", "error")
+        return render_template("verify-payment.html", transaction=transaction), 400
+
+    payment_method = active_card_method()
+    if payment_method is None or transaction.card_token_id is None:
+        return render_template(
+            "payment_result.html",
+            transaction=transaction,
+            message="The assessed payment method is no longer available.",
+        ), 503
+
+    result = process_vaulted_card_payment(
+        transaction=transaction,
+        customer_id=session["user_id"],
+        token_id=transaction.card_token_id,
+        payment_method=payment_method,
+        otp_verified=True,
+    )
+    record_audit_log(
+        action=f"payment.{result.status}",
+        entity_type="transaction",
+        actor_id=session["user_id"],
+        target_id=transaction.merchant_id,
+        entity_id=transaction_ref,
+        ip_address=client_ip_address(),
+        metadata={"result": result.status, "otp_verified": True},
+    )
+    http_status = 200 if result.success else 202 if result.status == "unknown" else 409
+    return render_template(
+        "payment_result.html",
+        transaction=result.transaction or transaction,
+        message=result.message,
+    ), http_status
+
+
+@payment_blueprint.post("/checkout/<transaction_ref>/otp/resend")
+@role_required("customer")
+def resend_payment_otp(transaction_ref: str):
+    transaction = db.session.get(Transaction, transaction_ref)
+    if (
+        transaction is None
+        or transaction.customer_id != session["user_id"]
+        or transaction.status != "requires_otp"
+        or transaction.checkout_expires_at < _utc_now()
+    ):
+        abort(404)
+    otp_created, message = create_otp(
+        session["user_id"],
+        tx_ref=transaction_ref,
+        ip_address=client_ip_address(),
+    )
+    flash(message, "success" if otp_created else "error")
+    return redirect(
+        url_for("payment.verify_payment_otp", transaction_ref=transaction_ref)
+    )
 
 
 # Send merchant payment results

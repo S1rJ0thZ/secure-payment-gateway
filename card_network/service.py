@@ -1,8 +1,9 @@
-"""Route authorisation messages over HTTP; never hold funds or persist PANs."""
+"""Route authorisation messages over HTTPS; never hold funds or persist PANs."""
 
 import hashlib
 import hmac
 import json
+import os
 import uuid
 import re
 
@@ -11,14 +12,29 @@ from pathlib import Path
 from urllib.parse import urlparse
 from datetime import datetime, timezone
 
-
-import sqlite3
-from contextlib import closing
-
 import requests
+
+from card_network.journal import JournalConflict, JournalUnavailable, RoutingJournal
 
 REF = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 _MAX_AMOUNT = Decimal("999999.99")
+
+
+def _tls_verify_for(url: str) -> bool | str:
+    """Use the local FYP Root CA for HTTPS bank connections."""
+    if urlparse(url).scheme.lower() != "https":
+        return True
+    default_ca = (
+        Path(__file__).resolve().parents[1]
+        / "certificates"
+        / "local"
+        / "ca"
+        / "fyp-root-ca.crt"
+    )
+    ca_file = Path(os.getenv("TLS_CA_CERT_FILE", default_ca))
+    if not ca_file.is_file():
+        raise RuntimeError(f"The TLS Root CA certificate was not found: {ca_file}")
+    return str(ca_file)
 
 
 # Define special exception class
@@ -93,7 +109,16 @@ class NetworkService:
         # Define attributes
         self.secret : str = config["NETWORK_SIGNING_KEY"] # Secret (Used to sign transactions)
         self.banks : dict = config["BANKS"]                # Dictionary of bank details
-        self.journal : str = config["NETWORK_JOURNAL"]    # Path to journal
+        database_url = config.get("NETWORK_DATABASE_URL")
+        if not database_url:
+            legacy_path = config.get("NETWORK_JOURNAL")
+            if not legacy_path:
+                raise RuntimeError("Configure CARD_NETWORK_DATABASE_URL.")
+            database_url = f"sqlite:///{Path(legacy_path).resolve().as_posix()}"
+        self.journal = RoutingJournal(
+            database_url,
+            ssl_ca=config.get("NETWORK_DATABASE_SSL_CA"),
+        )
 
         # If card network API keys not setup
         if not config["NETWORK_API_KEY"] or not self.secret:
@@ -123,78 +148,6 @@ class NetworkService:
                 # Map card prefixes to the Bank code
                 self.routes[prefix] = code
 
-        # Instantiate routing journal
-        Path(self.journal).parent.mkdir(parents=True, exist_ok=True)        # Create directory (if already exists, fail silently)
-
-        # Lock the database when modifying + Close connection even if update fails
-        #
-        # OLD statement:    with closing(sqlite3.connect(self.journal)) as conn, conn:
-        #       with closing()    --> Ensure .close() is called after existing 'with' block (third party library may not have __enter__ and __exit__ for 'with' context manager to work)
-        #           * conn.rollback() may not be called so need second context manager for commit / rollback operations
-        conn = self._journal_connection()
-
-        try:
-            # Handle commits and rollbacks in the event database commit failed
-            with conn:
-                conn.execute("""CREATE TABLE IF NOT EXISTS routing_requests (
-                    transaction_ref TEXT PRIMARY KEY NOT NULL,
-                    idempotency_key TEXT NOT NULL UNIQUE,
-                    request_hash TEXT NOT NULL,
-                    issuer_bank_code TEXT NOT NULL,
-                    acquirer_bank_code TEXT NOT NULL,
-                    acquirer_account_number TEXT NOT NULL,
-                    amount TEXT NOT NULL,
-                    currency TEXT NOT NULL,
-                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                )""")
-
-                conn.execute("""CREATE TABLE IF NOT EXISTS payments (
-                    transaction_ref TEXT PRIMARY KEY NOT NULL,
-                    authorisation_id INTEGER,
-                    authorisation_decision TEXT
-                        CHECK (authorisation_decision IN ('approved', 'declined')),
-                    decline_reason TEXT,
-                    settlement_ref TEXT UNIQUE,
-                    phase TEXT NOT NULL DEFAULT 'authorisation_pending',
-                    debit_id INTEGER,
-                    credit_id INTEGER,
-                    reversal_id INTEGER,
-                    settlement_failure_code TEXT,
-                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    CONSTRAINT fk_payments_transaction_ref
-                        FOREIGN KEY (transaction_ref)
-                        refERENCES routing_requests(transaction_ref)
-                        ON DELETE RESTRICT
-                )""")
-                # Existing development journals are migrated without removing requests.
-                columns = {row[1] for row in conn.execute("PRAGMA table_info(payments)")}
-                for name, data_type in (
-                    ("decline_reason", "TEXT"), ("debit_id", "INTEGER"),
-                    ("credit_id", "INTEGER"), ("reversal_id", "INTEGER"),
-                    ("settlement_failure_code", "TEXT"),
-                ):
-                    if name not in columns:
-                        conn.execute(f"ALTER TABLE payments ADD COLUMN {name} {data_type}")
-        finally:
-            conn.close()    # Close the connection regardless of whether update succeeded of failed
-
-
-
-
-    # Private Methods
-
-    # Connect to the journal
-    def _journal_connection(self):
-        """Open a journal connection with its foreign keys enforced."""
-        conn = sqlite3.connect(self.journal, timeout=10)
-
-        conn.execute("PRAGMA foreign_keys = ON")    # Ensure foreign keys constraints are enforced
-
-        conn.row_factory = sqlite3.Row  # Return only a list of dictionaries, not default (tuples)
-
-        return conn
-
-
     # Check PAN prefix and route accordingly
     def _route(self, pan:str):
         # Iterate through card routes (Sorted by length of card prefix)
@@ -218,41 +171,11 @@ class NetworkService:
             payload["amount"], payload["currency"],
         )
 
-        # Insert new transaction into the transaction_journal
         try:
-            # Use 2 context windows to ensure:
-            #   * Commit/Rollbacks
-            #   * Closed connection no matter what
-            with closing(self._journal_connection()) as conn:
-                with conn:
-                    # Store routing requests
-                    conn.execute("""
-                        INSERT OR IGNORE
-                        INTO routing_requests
-                        (transaction_ref, idempotency_key, request_hash, issuer_bank_code,
-                         acquirer_bank_code, acquirer_account_number, amount, currency)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", values)
-
-                    # Select all duplicate transactions (same transaction_ref OR same idempotency_key)
-                    #   conn.execute(SQL_statement) --> Returns cursor object
-                    #   fetchall()  --> Returns a list of tuples (Each tuple is 1 row)
-                    saved = conn.execute("""
-                        SELECT transaction_ref, idempotency_key, request_hash,
-                        issuer_bank_code, acquirer_bank_code, acquirer_account_number,
-                        amount, currency FROM routing_requests
-                        WHERE transaction_ref = ? OR idempotency_key = ?""", values[:2]).fetchall()
-
-                    # Idempotency check:    If duplicate exists OR transaction with wrong values exists
-                    if len(saved) != 1 or tuple(saved[0]) != values:
-                        raise NetworkError("idempotency_conflict", "This reference or idempotency key belongs to a different payment.", 409)
-
-                    # Store payments
-                    conn.execute("""
-                        INSERT OR IGNORE
-                        INTO payments (transaction_ref)
-                        VALUES(?)""", (values[0],))
-
-        except sqlite3.Error:
+            self.journal.remember(values)
+        except JournalConflict:
+            raise NetworkError("idempotency_conflict", "This reference or idempotency key belongs to a different payment.", 409)
+        except JournalUnavailable:
             raise NetworkError("journal_unavailable", "The card network could not record the request. Please retry later.", 503)
 
 
@@ -260,15 +183,17 @@ class NetworkService:
     def _bank_call(self, code:str, method:str, path:str, payload:dict=None):
         # Get the bank's details from the bank code
         bank = self.banks[code]
+        url = bank["url"].rstrip("/") + path
 
         # Send request with API keys in headers
         try:
             response = requests.request(
-                method, bank["url"].rstrip("/") + path,
+                method, url,
                 headers={"X-Bank-Code": code, "X-Bank-Api-Key": bank["api_key"]},
                 json=payload, timeout=(3, 10), allow_redirects=False,
+                verify=_tls_verify_for(url),
             )
-        except requests.RequestException:
+        except (requests.RequestException, RuntimeError):
             raise NetworkError("bank_unavailable", "The bank result is unknown. Retry with the same references or check status.", 503)
 
         # Check HTTP response codes and method
@@ -367,18 +292,8 @@ class NetworkService:
 
     def _load_payment(self, ref: str):
         try:
-            with closing(self._journal_connection()) as conn:
-                row = conn.execute("""
-                    SELECT r.transaction_ref, r.issuer_bank_code, r.acquirer_bank_code,
-                           r.acquirer_account_number, r.amount, r.currency,
-                           p.authorisation_id, p.authorisation_decision,
-                           p.decline_reason, p.settlement_ref, p.phase,
-                           p.debit_id, p.credit_id, p.reversal_id,
-                           p.settlement_failure_code
-                    FROM routing_requests AS r JOIN payments AS p
-                      ON p.transaction_ref = r.transaction_ref
-                    WHERE r.transaction_ref = ?""", (ref,)).fetchone()
-        except sqlite3.Error as exc:
+            row = self.journal.load_payment(ref)
+        except JournalUnavailable as exc:
             raise NetworkError("journal_unavailable", "The card network journal is unavailable.", 503) from exc
         if row is None:
             raise NetworkError("payment_not_found", "No payment has this transaction reference.", 404)
@@ -390,16 +305,14 @@ class NetworkService:
                    "settlement_failure_code"}
         if not phases or set(fields) - allowed:
             raise ValueError("Invalid payment transition")
-        changes = {"phase": next_phase, "updated_at": datetime.now(timezone.utc).isoformat(), **fields}
-        assignments = ", ".join(f'"{name}" = ?' for name in changes)
-        placeholders = ", ".join("?" for _ in phases)
-        sql = f"UPDATE payments SET {assignments} WHERE transaction_ref = ? AND phase IN ({placeholders})"
+        changes = {
+            "phase": next_phase,
+            "updated_at": datetime.now(timezone.utc).replace(tzinfo=None),
+            **fields,
+        }
         try:
-            with closing(self._journal_connection()) as conn:
-                with conn:
-                    updated = conn.execute(sql, (*changes.values(), ref, *phases))
-                    return updated.rowcount == 1
-        except sqlite3.Error as exc:
+            return self.journal.advance(ref, phases, changes)
+        except JournalUnavailable as exc:
             raise NetworkError("journal_unavailable", "The card network could not record a payment phase.", 503) from exc
 
     def _signed_payment(self, row) -> dict:

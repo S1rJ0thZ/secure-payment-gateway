@@ -7,6 +7,8 @@ import os
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import urlparse
 
 import requests
 from cryptography.fernet import Fernet
@@ -24,6 +26,23 @@ SUPPORTED_BANKS = {
     "BANKB": "Simulated Bank B",
     "BANKC": "Simulated Bank C",
 }
+
+
+def tls_verify_for(url: str) -> bool | str:
+    """Use the local FYP Root CA for HTTPS and normal defaults for HTTP tests."""
+    if urlparse(url).scheme.lower() != "https":
+        return True
+    default_ca = (
+        Path(__file__).resolve().parents[2]
+        / "certificates"
+        / "local"
+        / "ca"
+        / "fyp-root-ca.crt"
+    )
+    ca_file = Path(os.getenv("TLS_CA_CERT_FILE", default_ca))
+    if not ca_file.is_file():
+        raise RuntimeError(f"The TLS Root CA certificate was not found: {ca_file}")
+    return str(ca_file)
 
 
 @dataclass(frozen=True)
@@ -76,6 +95,7 @@ def _verify_with_network(
             },
             timeout=(3, 10),
             allow_redirects=False,
+            verify=tls_verify_for(url),
         )
     except requests.RequestException as exc:
         raise RuntimeError("Account verification is temporarily unavailable.") from exc

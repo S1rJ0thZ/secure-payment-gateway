@@ -3,7 +3,7 @@
 import os
 import sys
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -50,7 +50,7 @@ class MerchantTransactionTests(unittest.TestCase):
                      business_name="Transaction Merchant", business_type="test"),
             Merchant(user_id=other_merchant_user.user_id, uen="TXN-UEN-2",
                      business_name="Other Merchant", business_type="test"),
-            Customer(user_id=customer_user.user_id, full_name="Test Customer"),
+            Customer(user_id=customer_user.user_id, full_name="Test Customer", date_of_birth=date(1992, 6, 15)),
         ])
         method = PaymentMethod(
             method_code="card", method_type="credit_card",
@@ -108,6 +108,10 @@ class MerchantTransactionTests(unittest.TestCase):
             ["TXN-LATEST-MERCHANT", "TXN-OLDER-MERCHANT"],
         )
         self.assertNotIn("TXN-OTHER-MERCHANT", [row.transaction_ref for row in rows])
+        self.assertEqual(
+            rows[0].created_at_singapore.replace(tzinfo=None),
+            rows[0].created_at + timedelta(hours=8),
+        )
 
     def test_transactions_page_renders_real_rows_and_filters(self):
         response = self._client().get("/merchant?screen=transactions")
@@ -117,6 +121,7 @@ class MerchantTransactionTests(unittest.TestCase):
         self.assertIn("Test Customer", html)
         self.assertIn("Awaiting customer", html)
         self.assertIn("BANKA:10", html)
+        self.assertIn("SGT", html)
         self.assertNotIn("TXN-OTHER-MERCHANT", html)
 
         filtered = self._client().get(

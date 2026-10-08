@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS customer_card_vault (
     exp_year        SMALLINT NOT NULL,
     status          ENUM('active', 'disabled') NOT NULL DEFAULT 'active',
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_transaction_at DATETIME NULL,
     PRIMARY KEY (token_id),
     UNIQUE KEY uq_vault_customer_pan (customer_id, pan_fingerprint),
     KEY idx_vault_customer (customer_id),
@@ -60,6 +61,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     merchant_id           INT UNSIGNED NOT NULL,
     customer_id           INT UNSIGNED NULL,
     payment_method_id     INT UNSIGNED NULL,
+    card_token_id         VARCHAR(64) NULL,
     merchant_bank_account_id INT UNSIGNED NULL,
     parent_transaction_ref VARCHAR(64) NULL,
     order_reference       VARCHAR(128) NOT NULL,
@@ -76,12 +78,14 @@ CREATE TABLE IF NOT EXISTS transactions (
     settlement_ref        VARCHAR(100) NULL,
     settled_at            DATETIME NULL,
     settlement_failure_code VARCHAR(100) NULL,
+    seconds_since_previous_transaction DOUBLE NULL,
     created_at            DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at            DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (transaction_ref),
     UNIQUE KEY uq_txn_merchant_idempotency (merchant_id, idempotency_key),
     KEY idx_transactions_merchant (merchant_id),
     KEY idx_transactions_customer (customer_id),
+    KEY idx_transactions_card_token (card_token_id),
     KEY idx_transactions_status (status),
     CONSTRAINT fk_transactions_merchant FOREIGN KEY (merchant_id) REFERENCES merchants(user_id)
         ON DELETE RESTRICT ON UPDATE CASCADE,
@@ -89,10 +93,38 @@ CREATE TABLE IF NOT EXISTS transactions (
         ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT fk_transactions_method FOREIGN KEY (payment_method_id) REFERENCES payment_methods(method_id)
         ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_transactions_card_token FOREIGN KEY (card_token_id) REFERENCES customer_card_vault(token_id)
+        ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT fk_transactions_settlement_account FOREIGN KEY (merchant_bank_account_id)
         REFERENCES merchant_bank_accounts(merchant_bank_account_id)
         ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT fk_transactions_parent FOREIGN KEY (parent_transaction_ref) REFERENCES transactions(transaction_ref)
+        ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS fraud_assessments (
+    assessment_id   INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    transaction_ref VARCHAR(64) NOT NULL,
+    risk_score      DOUBLE NOT NULL,
+    decision        ENUM('allow', 'otp', 'review') NOT NULL,
+    model_name      VARCHAR(100) NOT NULL,
+    model_version   VARCHAR(64) NOT NULL,
+    otp_threshold   DOUBLE NOT NULL,
+    review_threshold DOUBLE NOT NULL,
+    feature_snapshot JSON NOT NULL,
+    assessed_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (assessment_id),
+    KEY idx_fraud_assessments_transaction (transaction_ref),
+    KEY idx_fraud_assessments_decision (decision),
+    KEY idx_fraud_assessments_model_version (model_version),
+    KEY idx_fraud_assessments_assessed_at (assessed_at),
+    CONSTRAINT ck_fraud_assessments_risk_score
+        CHECK (risk_score >= 0 AND risk_score <= 1),
+    CONSTRAINT ck_fraud_assessments_thresholds
+        CHECK (otp_threshold >= 0 AND otp_threshold <= review_threshold
+               AND review_threshold <= 1),
+    CONSTRAINT fk_fraud_assessments_transaction
+        FOREIGN KEY (transaction_ref) REFERENCES transactions(transaction_ref)
         ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
