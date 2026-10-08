@@ -28,6 +28,16 @@ class Transaction(db.Model):
         db.ForeignKey("payment_methods.method_id", ondelete="RESTRICT", onupdate="CASCADE"),
         nullable=True,
     )
+    # Opaque vault identifier used to resume the same assessed card after an
+    # OTP challenge. No PAN or fingerprint is copied into the transaction.
+    card_token_id = db.Column(
+        db.String(64),
+        db.ForeignKey(
+            "customer_card_vault.token_id", ondelete="RESTRICT", onupdate="CASCADE"
+        ),
+        nullable=True,
+        index=True,
+    )
     merchant_bank_account_id = db.Column(
         INTEGER(unsigned=True),
         db.ForeignKey("merchant_bank_accounts.merchant_bank_account_id", ondelete="RESTRICT", onupdate="CASCADE"),
@@ -79,6 +89,10 @@ class Transaction(db.Model):
     settlement_ref = db.Column(db.String(100), nullable=True)
     settled_at = db.Column(db.DateTime, nullable=True)
     settlement_failure_code = db.Column(db.String(100), nullable=True)
+    # Exact velocity feature supplied to fraud scoring. NULL means the payment
+    # has not reached the card-attempt stage yet; -1 means there was no known
+    # previous transaction for the selected card.
+    seconds_since_previous_transaction = db.Column(db.Float, nullable=True)
     created_at = db.Column(
         db.DateTime, nullable=False, server_default=db.func.current_timestamp()
     )

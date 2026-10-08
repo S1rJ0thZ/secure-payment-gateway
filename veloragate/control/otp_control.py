@@ -125,13 +125,21 @@ def _persist_otp_change(commit: bool) -> None:
         db.session.flush()
 
 
-def validate_otp(user_id: int, user_input: str, *, commit: bool = True) -> bool:
-    """Validate and consume an OTP without performing its business action."""
+def validate_otp(
+    user_id: int,
+    user_input: str,
+    *,
+    tx_ref: str | None = None,
+    commit: bool = True,
+) -> bool:
+    """Validate one registration or transaction-specific OTP."""
+    purpose_condition = OTP.tx_ref.is_(None) if tx_ref is None else OTP.tx_ref == tx_ref
     try:
         record = db.session.scalars(
             select(OTP).where(
                 OTP.user_id == user_id,
                 OTP.is_active.is_(True),
+                purpose_condition,
             )
         ).one_or_none()
     except SQLAlchemyError:

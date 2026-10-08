@@ -11,6 +11,7 @@ from database import db
 from entity.customer import Customer
 from entity.payment_method import PaymentMethod
 from entity.transaction import Transaction
+from control.timezone_control import utc_to_singapore
 
 
 TRANSACTION_STATUSES = (
@@ -41,6 +42,10 @@ class MerchantTransactionView:
     settlement_ref: str | None
     settlement_failure_code: str | None
     created_at: datetime
+
+    @property
+    def created_at_singapore(self) -> datetime:
+        return utc_to_singapore(self.created_at)
 
 
 def list_merchant_transactions(

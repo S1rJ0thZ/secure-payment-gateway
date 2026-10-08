@@ -11,6 +11,7 @@ Defaults to port 5003 so all simulated banks can run alongside VeloraGate.
 
 import os
 import secrets
+from pathlib import Path
 
 from flask import Flask
 
@@ -25,6 +26,17 @@ def _env_flag(name: str, default: bool = False) -> bool:
     if value is None:
         return default
     return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _tls_context() -> tuple[str, str]:
+    """Return Bank C's local TLS certificate and private-key paths."""
+    certificate_directory = Path(__file__).resolve().parents[1] / "certificates" / "local" / "bank-c"
+    certificate = Path(os.getenv("BANK_TLS_CERT_FILE", certificate_directory / "bank-c.crt"))
+    private_key = Path(os.getenv("BANK_TLS_KEY_FILE", certificate_directory / "bank-c.key"))
+    missing = [str(path) for path in (certificate, private_key) if not path.is_file()]
+    if missing:
+        raise RuntimeError("Missing Bank C TLS file(s): " + ", ".join(missing))
+    return str(certificate), str(private_key)
 
 
 def create_app() -> Flask:
@@ -48,4 +60,9 @@ app = create_app()
 
 if __name__ == "__main__":
     port = int(os.getenv("BANK_PORT", "5003"))
-    app.run(port=port, debug=_env_flag("FLASK_DEBUG"))
+    app.run(
+        host="127.0.0.1",
+        port=port,
+        ssl_context=_tls_context(),
+        debug=_env_flag("FLASK_DEBUG"),
+    )

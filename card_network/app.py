@@ -11,11 +11,50 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request
+from sqlalchemy import URL
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from card_network.service import NetworkError, NetworkService
+
+
+def _network_database_url():
+    configured = os.getenv("CARD_NETWORK_DATABASE_URL")
+    if configured:
+        if configured.startswith("mysql://"):
+            return "mysql+pymysql://" + configured.removeprefix("mysql://")
+        return configured
+
+    password = os.getenv("CARD_NETWORK_DB_PASSWORD")
+    if not password:
+        raise RuntimeError(
+            "CARD_NETWORK_DATABASE_URL or CARD_NETWORK_DB_PASSWORD is required. "
+            "Run setup_card_network.py --prepare-network-db."
+        )
+    return URL.create(
+        "mysql+pymysql",
+        username=os.getenv("CARD_NETWORK_DB_USER", "avnadmin"),
+        password=password,
+        host=os.getenv("CARD_NETWORK_DB_HOST"),
+        port=int(os.getenv("CARD_NETWORK_DB_PORT", "3306")),
+        database=os.getenv("CARD_NETWORK_DB_NAME", "card_network"),
+    )
+
+
+def _tls_context() -> tuple[str, str]:
+    """Return the card network's local TLS certificate and key paths."""
+    certificate_directory = Path(__file__).resolve().parents[1] / "certificates" / "local" / "card-network"
+    certificate = Path(os.getenv(
+        "CARD_NETWORK_TLS_CERT_FILE", certificate_directory / "card-network.crt"
+    ))
+    private_key = Path(os.getenv(
+        "CARD_NETWORK_TLS_KEY_FILE", certificate_directory / "card-network.key"
+    ))
+    missing = [str(path) for path in (certificate, private_key) if not path.is_file()]
+    if missing:
+        raise RuntimeError("Missing card-network TLS file(s): " + ", ".join(missing))
+    return str(certificate), str(private_key)
 
 
 def create_app(config=None):
@@ -35,16 +74,17 @@ def create_app(config=None):
         app.config.update(
             NETWORK_API_KEY=os.getenv("CARD_NETWORK_API_KEY", ""),
             NETWORK_SIGNING_KEY=os.getenv("CARD_NETWORK_SIGNING_KEY", ""),
-            NETWORK_JOURNAL=os.getenv(
-                "CARD_NETWORK_JOURNAL",
-                str(Path(__file__).parent / "instance" / "routing.sqlite3"),
-            ),
+            NETWORK_DATABASE_URL=_network_database_url(),
+            NETWORK_DATABASE_SSL_CA=os.getenv("CARD_NETWORK_DB_SSL_CA"),
 
             # Initialize dictionary of Bank details
             #   for each of the banks: initialize their URL, API keys, and Card Prefixes (for routing)
             BANKS={
                 f"BANK{letter}": {
-                    "url": os.getenv(f"BANK_{letter}_API_URL", f"http://127.0.0.1:{port}/api/bank"),
+                    "url": os.getenv(
+                        f"BANK_{letter}_API_URL",
+                        f"https://bank-{letter.lower()}.test:{port}/api/bank",
+                    ),
                     "api_key": os.getenv(f"BANK_{letter}_API_KEY", ""),
                     "signing_key": os.getenv(f"BANK_{letter}_SIGNING_KEY", ""),
                     "prefixes": os.getenv(f"BANK_{letter}_CARD_PREFIXES", prefix).split(","),
@@ -121,4 +161,9 @@ def create_app(config=None):
 
 if __name__ == "__main__":
     application = create_app()
-    application.run(host="127.0.0.1", port=int(os.getenv("CARD_NETWORK_PORT", "5004")), debug=False)
+    application.run(
+        host="127.0.0.1",
+        port=int(os.getenv("CARD_NETWORK_PORT", "5004")),
+        ssl_context=_tls_context(),
+        debug=False,
+    )

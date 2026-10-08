@@ -16,4 +16,3 @@ class Merchant(db.Model):
     uen = db.Column(db.String(100), nullable=False)
     business_name = db.Column(db.String(200), nullable=False)
     business_type = db.Column(db.String(100), nullable=False)
-    poc = db.Column(db.String(200))

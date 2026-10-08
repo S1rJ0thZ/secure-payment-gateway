@@ -1,6 +1,7 @@
 import os
 import secrets
 from datetime import timedelta
+from pathlib import Path
 
 from flask import Flask
 
@@ -20,6 +21,21 @@ def _env_flag(name: str, default: bool = False) -> bool:
     if value is None:
         return default
     return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _tls_context() -> tuple[str, str]:
+    """Return VeloraGate's local TLS certificate and private-key paths."""
+    certificate_directory = Path(__file__).resolve().parents[1] / "certificates" / "local" / "veloragate"
+    certificate = Path(os.getenv(
+        "VELORAGATE_TLS_CERT_FILE", certificate_directory / "veloragate.crt"
+    ))
+    private_key = Path(os.getenv(
+        "VELORAGATE_TLS_KEY_FILE", certificate_directory / "veloragate.key"
+    ))
+    missing = [str(path) for path in (certificate, private_key) if not path.is_file()]
+    if missing:
+        raise RuntimeError("Missing VeloraGate TLS file(s): " + ", ".join(missing))
+    return str(certificate), str(private_key)
 
 
 def create_app() -> Flask:
@@ -52,4 +68,9 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    app.run(debug=_env_flag("FLASK_DEBUG"))
+    app.run(
+        host="127.0.0.1",
+        port=int(os.getenv("VELORAGATE_PORT", "5000")),
+        ssl_context=_tls_context(),
+        debug=_env_flag("FLASK_DEBUG"),
+    )

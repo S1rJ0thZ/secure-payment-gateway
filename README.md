@@ -22,7 +22,16 @@ Start VeloraGate from the repository root:
 .\.venv\Scripts\python.exe .\veloragate\app.py
 ```
 
-Open http://127.0.0.1:5000
+To start all six local services together instead, run:
+
+```powershell
+.\.venv\Scripts\python.exe .\start_all_services.py
+```
+
+Press `Ctrl+C` in that terminal to stop every service.
+
+Open https://veloragate.test:5000 after completing the local TLS setup in
+`certificates/README.md`.
 
 `FLASK_DEBUG` is disabled by default. Enable it only for local development. When the app is served over HTTPS, set `SESSION_COOKIE_SECURE=true`. For Aiven MySQL deployments, set `AIVEN_DB_SSL_CA` to the downloaded Aiven CA certificate path so the database certificate and hostname are verified.
 
@@ -107,6 +116,24 @@ missing card-hash column and demo mappings without resetting bank data. The Bank
 approval test card is `4242 4242 4242 4242`, with any future expiry and any
 3-digit CVC. The guide also lists Bank B and C cards. Use demo cards only.
 
+### Gateway concurrency demonstration
+
+After starting all services, the following live benchmark compares one complete
+VeloraGate payment with 100 payments processed using 10 concurrent workers:
+
+```powershell
+.\.venv\Scripts\python.exe .\veloragate\benchmark_gateway_concurrency.py
+```
+
+This is the project's concurrency benchmark. It creates authenticated merchant
+payment intents and submits the hosted-checkout confirmation endpoint, so it
+includes gateway transaction persistence, vaulted-card resolution, persisted
+fraud assessments, card-network routing and bank settlement. The tool
+idempotently adds the three documented demo cards to an existing active demo
+customer and never stores CVCs or prints PANs or credentials. During execution,
+each worker prints intent creation, fraud decision, bank authorisation,
+settlement and completion progress before the aggregate timing summary.
+
 Bank API credentials now belong in `card_network/.env`, under `BANK_A_API_KEY`,
 `BANK_B_API_KEY` and `BANK_C_API_KEY`. If a bank credential is rotated, update its
 network setting and restart the network. VeloraGate has separate
@@ -130,6 +157,15 @@ For an existing gateway database, create the account table and local vault keys:
 .\.venv\Scripts\python.exe ".\tools (internal)\migrate_merchant_bank_accounts.py" --apply
 ```
 
+Add the required customer birth date used for fraud-model age calculation:
+
+```powershell
+.\.venv\Scripts\python.exe ".\tools (internal)\migrate_customer_birth_dates.py" --apply
+```
+
+The migration preserves existing values and assigns adult demo birth dates only
+to customers that do not already have one.
+
 
 ## External card network
 
@@ -140,9 +176,11 @@ hardcoded checkout approval has been removed. All three banks check funds and
 return signed decisions without deducting or reserving balances.
 
 See [card_network/README.md](card_network/README.md) for the non-destructive setup,
-five-app startup commands, demo cards and HTTP integration tests. Run
-`tools (internal)/setup_card_network.py --prepare-banks` after a fresh bank reset
-SQL installation to associate the demo cards with existing accounts.
+six-service startup commands, demo cards and integration tests. Each teammate
+should run `tools (internal)/setup_card_network.py --prepare-network-db` once to
+point their card-network service at the shared, dedicated Aiven schema. Run
+`--prepare-banks` after a fresh bank reset SQL installation to associate the demo
+cards with existing accounts.
 
 ## Settlement metadata
 

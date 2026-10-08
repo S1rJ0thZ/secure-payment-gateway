@@ -1,6 +1,7 @@
 """Interactively create and email-verify a test account."""
 
 import sys
+from datetime import date
 from getpass import getpass
 from pathlib import Path
 
@@ -78,16 +79,35 @@ def prompt_choice(label: str, choices: set[str], default: str) -> str:
         print(f"Choose one of: {choices_display}.")
 
 
-def prompt_profile(role: str) -> dict[str, str | None]:
+def prompt_adult_birth_date() -> date:
+    while True:
+        raw_value = input("Date of birth (YYYY-MM-DD): ").strip()
+        try:
+            birth_date = date.fromisoformat(raw_value)
+        except ValueError:
+            print("Enter a valid date in YYYY-MM-DD format.")
+            continue
+        today = date.today()
+        age = today.year - birth_date.year - (
+            (today.month, today.day) < (birth_date.month, birth_date.day)
+        )
+        if 18 <= age <= 120:
+            return birth_date
+        print("Customer age must be between 18 and 120.")
+
+
+def prompt_profile(role: str) -> dict[str, object]:
     if role == "customer":
-        return {"full_name": prompt_required("Full name", 150)}
+        return {
+            "full_name": prompt_required("Full name", 150),
+            "date_of_birth": prompt_adult_birth_date(),
+        }
 
     if role == "merchant":
         return {
             "uen": prompt_required("UEN", 100).upper(),
             "business_name": prompt_required("Business name", 200),
             "business_type": prompt_required("Business type", 100),
-            "poc": prompt_optional("Contact person", 200),
         }
 
     return {
@@ -96,7 +116,7 @@ def prompt_profile(role: str) -> dict[str, str | None]:
     }
 
 
-def build_profile(role: str, user_id: int, details: dict[str, str | None]):
+def build_profile(role: str, user_id: int, details: dict[str, object]):
     profile_types = {
         "customer": Customer,
         "merchant": Merchant,

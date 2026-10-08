@@ -18,7 +18,7 @@ Set these values in `external_merchant/.env`:
 
 ```env
 VELORAGATE_ENABLED=true
-PAYMENT_GATEWAY_URL=http://127.0.0.1:5000/api/v1/payment-intents
+PAYMENT_GATEWAY_URL=https://veloragate.test:5000/api/v1/payment-intents
 VELORAGATE_CLIENT_ID=the-client-id-issued-to-this-merchant
 VELORAGATE_CLIENT_SECRET=the-secret-shown-once-to-this-merchant
 ```

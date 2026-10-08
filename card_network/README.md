@@ -12,6 +12,7 @@ From the repository root, with the shared virtual environment installed:
 
 ```powershell
 .\.venv\Scripts\python.exe ".\tools (internal)\setup_card_network.py" --configure-env
+.\.venv\Scripts\python.exe ".\tools (internal)\setup_card_network.py" --prepare-network-db
 .\.venv\Scripts\python.exe ".\tools (internal)\setup_card_network.py" --prepare-banks
 ```
 
@@ -22,7 +23,14 @@ default to the documented seeded demo keys; configure `BANK_A_API_KEY`,
 `BANK_B_API_KEY` and `BANK_C_API_KEY` in `card_network/.env` if rotated.
 No secrets are printed or committed.
 
-The second command verifies bank API credentials, adds the nullable
+The second command creates the dedicated `card_network` schema on the same
+Aiven MySQL service configured for VeloraGate, creates the routing and payment
+journal tables, and saves the connection in `card_network/.env`. The card
+network owns this schema and does not read VeloraGate's tables. Every teammate
+should run the command once after configuring `veloragate/.env`; all instances
+then use the same shared journal.
+
+The third command verifies bank API credentials, adds the nullable
 `card_number_hash` column if missing and associates the following demo cards with
 the existing accounts. It preserves balances, accounts, keys and authorisation
 history; an existing different card mapping is not overwritten. It expects the
@@ -53,8 +61,8 @@ Start each command in a separate terminal from the repository root:
 ```
 
 Restart already-running bank and gateway processes after these changes. Local
-demo traffic uses loopback HTTP. Configure HTTPS addresses and a production
-application server/reverse proxy for deployment.
+demo traffic uses the `.test` HTTPS names and certificates documented in
+`../certificates/README.md`.
 
 ## API
 
@@ -75,13 +83,13 @@ canonical `amount`, `currency`, `decision`, `decline_reason`, `message` and
 itself, using sorted compact JSON. The bank signature is checked independently
 using that bank's signing key.
 
-The network stores routing metadata and a keyed request fingerprint in
-`card_network/instance/routing.sqlite3`. It never stores the PAN, CVC or expiry.
-Keep this journal and the network signing key stable across restarts. A route is
-recorded before contacting a bank so a lost response can be looked up. It is not
-a settlement ledger or a cache of approved decisions. Retry an uncertain request
-using its original references: changed details return 409, unsupported prefixes
-422, and bank failures 502/503 rather than an invented decline or approval.
+The network stores routing metadata and a keyed request fingerprint in its
+dedicated shared Aiven schema. It never stores the PAN, CVC or expiry. Keep the
+journal and network signing key stable across restarts. A route is recorded
+before contacting a bank so a lost response can be looked up. It is not a cache
+of approved decisions. Retry an uncertain request using its original references:
+changed details return 409, unsupported prefixes 422, and bank failures 502/503
+rather than an invented decline or approval.
 
 VeloraGate namespaces merchant idempotency keys using the unique transaction
 reference, and stores bank references as `BANKA:123` to distinguish identical
@@ -109,3 +117,9 @@ This starts temporary local services on unused ports, records one SGD 1
 authorisation at each bank, verifies retries and status, checks that all balances
 are unchanged and stops those temporary services. It retains the authorisation
 records and network routing entries, and does not create gateway transactions.
+
+## Concurrency demonstration
+
+Use the full gateway benchmark documented in the repository's main README. It
+exercises VeloraGate, the card network and all three banks, and creates the
+corresponding gateway transaction and fraud-assessment records.

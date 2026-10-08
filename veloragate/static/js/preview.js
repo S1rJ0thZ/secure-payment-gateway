@@ -12,6 +12,7 @@ const VG = {
   init() {
     this.initIcons();
     this.initPasswordToggles();
+    this.initCardNumberFormatting();
     this.initNavigation();
     this.applyInitialPortalState();
     this.initMobileMenu();
@@ -45,6 +46,35 @@ const VG = {
         button.innerHTML = `<i data-lucide="${passwordIsHidden ? 'eye-off' : 'eye'}"></i>`;
         if (window.lucide) lucide.createIcons();
       });
+    });
+  },
+
+  initCardNumberFormatting() {
+    document.querySelectorAll('[data-card-number-format]').forEach((input) => {
+      const formatCardNumber = () => {
+        const originalValue = input.value;
+        const originalCursor = input.selectionStart ?? originalValue.length;
+        const digitsBeforeCursor = originalValue
+          .slice(0, originalCursor)
+          .replace(/\D/g, '')
+          .length;
+        const digits = originalValue.replace(/\D/g, '').slice(0, 19);
+        const formattedValue = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+
+        input.value = formattedValue;
+        if (document.activeElement !== input) return;
+
+        let cursor = 0;
+        let digitsSeen = 0;
+        while (cursor < formattedValue.length && digitsSeen < digitsBeforeCursor) {
+          if (/\d/.test(formattedValue[cursor])) digitsSeen += 1;
+          cursor += 1;
+        }
+        input.setSelectionRange(cursor, cursor);
+      };
+
+      input.addEventListener('input', formatCardNumber);
+      formatCardNumber();
     });
   },
 
@@ -462,6 +492,8 @@ const VG = {
         toggleFilter: () => this.toggleFilterPanel(action.dataset.target),
         merchantTransaction: () => this.showMerchantTransaction(action),
         customerTransaction: () => this.showCustomerTransaction(action),
+        adminAccount: () => this.showAdminAccount(action),
+        adminTransaction: () => this.showAdminTransaction(action),
         switchScreen: () => document.querySelector(`[data-screen-target="${action.dataset.target}"]`)?.click()
       };
       actions[type]?.();
@@ -557,6 +589,66 @@ const VG = {
       badge.textContent = status.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
     }
     this.openDrawer('customer-transaction-drawer');
+  },
+
+  showAdminTransaction(action) {
+    const drawer = document.getElementById('admin-transaction-drawer');
+    if (!drawer) return;
+    const values = {
+      reference: action.dataset.reference || '—',
+      order: action.dataset.order || '—',
+      customer: action.dataset.customer || '—',
+      merchant: action.dataset.merchant || '—',
+      bank: action.dataset.bank || '—',
+      method: action.dataset.method || '—',
+      amount: action.dataset.amount || '—',
+      created: action.dataset.created || '—',
+      bankReference: action.dataset.bankReference || '—',
+      settlementStatus: (action.dataset.settlementStatus || 'not started').replaceAll('_', ' '),
+      settlementReference: action.dataset.settlementReference || '—',
+      risk: action.dataset.risk || 'Not assessed',
+      failure: action.dataset.failure || '—'
+    };
+    drawer.querySelectorAll('[data-admin-transaction-field]').forEach((field) => {
+      const fieldName = field.dataset.adminTransactionField;
+      const value = values[fieldName] || '—';
+      field.textContent = fieldName === 'settlementStatus'
+        ? value.replace(/\b\w/g, (letter) => letter.toUpperCase()) : value;
+    });
+    const status = action.dataset.status || 'unknown';
+    const badge = drawer.querySelector('[data-admin-transaction-badge]');
+    if (badge) {
+      const statusClass = status === 'approved' ? 'status-success'
+        : ['declined', 'blocked', 'cancelled'].includes(status) ? 'status-failed'
+        : status === 'flagged' ? 'status-flagged'
+        : status === 'unknown' ? 'status-neutral' : 'status-pending';
+      badge.className = `status-badge ${statusClass}`;
+      badge.textContent = status.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+    }
+    this.openDrawer('admin-transaction-drawer');
+  },
+
+  showAdminAccount(action) {
+    const drawer = document.getElementById('account-drawer');
+    if (!drawer) return;
+    const values = {
+      id: action.dataset.id || '—',
+      name: action.dataset.name || '—',
+      email: action.dataset.email || '—',
+      phone: action.dataset.phone || '—',
+      role: action.dataset.role || '—',
+      created: action.dataset.created || '—'
+    };
+    drawer.querySelectorAll('[data-admin-account-field]').forEach((field) => {
+      field.textContent = values[field.dataset.adminAccountField] || '—';
+    });
+    const status = action.dataset.status || 'unknown';
+    const badge = drawer.querySelector('[data-admin-account-badge]');
+    if (badge) {
+      badge.className = `status-badge ${status === 'active' ? 'status-success' : 'status-neutral'}`;
+      badge.textContent = status.replace(/\b\w/g, (letter) => letter.toUpperCase());
+    }
+    this.openDrawer('account-drawer');
   },
 
   closeOverlays() {

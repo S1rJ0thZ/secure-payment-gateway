@@ -16,6 +16,7 @@ import base64
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 # from cryptography.fernet import Fernet, InvalidToken
 from control.encryption import CardVaultEncryption
@@ -24,13 +25,102 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from control.bank_client import CardNetworkResponse, request_payment, resume_payment
+from control.fraud_model_control import FraudModelError, score_payment
 from control.merchant_bank_account_control import _cipher
 
 from database import db
+from entity.customer import Customer
 from entity.customer_card_vault import CustomerCardVault
+from entity.fraud_assessment import FraudAssessment
+from entity.merchant import Merchant
 from entity.payment_method import PaymentMethod
 from entity.transaction import Transaction
 from entity.merchant_bank_account import MerchantBankAccount
+
+
+NO_PREVIOUS_TRANSACTION_SECONDS = -1.0
+SINGAPORE_TIME_ZONE = ZoneInfo("Asia/Singapore")
+
+
+def _utc_now_naive() -> datetime:
+    """Return a UTC timestamp compatible with the database's DATETIME values."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _singapore_model_time(utc_time: datetime) -> datetime:
+    """Convert a UTC instant to naive Singapore local time for model features."""
+    if utc_time.tzinfo is None:
+        utc_time = utc_time.replace(tzinfo=UTC)
+    else:
+        utc_time = utc_time.astimezone(UTC)
+    return utc_time.astimezone(SINGAPORE_TIME_ZONE).replace(tzinfo=None)
+
+
+def seconds_since_previous_card_transaction(
+    card: CustomerCardVault, *, transaction_time: datetime
+) -> float:
+    """Return the model's velocity value using only this card's latest use."""
+    previous_time = card.last_transaction_at
+    if previous_time is None:
+        return NO_PREVIOUS_TRANSACTION_SECONDS
+
+    if transaction_time.tzinfo is not None:
+        transaction_time = transaction_time.astimezone(UTC).replace(tzinfo=None)
+    if previous_time.tzinfo is not None:
+        previous_time = previous_time.astimezone(UTC).replace(tzinfo=None)
+
+    gap_seconds = (transaction_time - previous_time).total_seconds()
+    if gap_seconds < 0:
+        return NO_PREVIOUS_TRANSACTION_SECONDS
+    return float(gap_seconds)
+
+
+def _latest_fraud_assessment(transaction_ref: str) -> FraudAssessment | None:
+    return db.session.scalar(
+        select(FraudAssessment)
+        .where(FraudAssessment.transaction_ref == transaction_ref)
+        .order_by(FraudAssessment.assessment_id.desc())
+        .limit(1)
+    )
+
+
+def _create_fraud_assessment(
+    transaction: Transaction, card: CustomerCardVault
+) -> FraudAssessment:
+    """Score and stage one durable assessment without contacting the network."""
+    customer = db.session.get(Customer, card.customer_id)
+    merchant = db.session.get(Merchant, transaction.merchant_id)
+    if customer is None or merchant is None:
+        raise FraudModelError("The payment profiles required for scoring are missing.")
+
+    transaction_time = _utc_now_naive()
+    model_time = _singapore_model_time(transaction_time)
+    transaction_gap = seconds_since_previous_card_transaction(
+        card, transaction_time=transaction_time
+    )
+    result = score_payment(
+        timestamp=model_time,
+        category=merchant.business_type,
+        amount=transaction.amount,
+        customer_age=customer.age_on(model_time.date()),
+        seconds_since_previous_transaction=transaction_gap,
+    )
+    assessment = FraudAssessment(
+        transaction_ref=transaction.transaction_ref,
+        risk_score=result.risk_score,
+        decision=result.decision,
+        model_name=result.model_name,
+        model_version=result.model_version,
+        otp_threshold=result.otp_threshold,
+        review_threshold=result.review_threshold,
+        feature_snapshot=result.feature_snapshot,
+    )
+    transaction.card_token_id = card.token_id
+    transaction.customer_id = card.customer_id
+    transaction.seconds_since_previous_transaction = transaction_gap
+    card.last_transaction_at = transaction_time
+    db.session.add(assessment)
+    return assessment
 
 
 
@@ -440,6 +530,7 @@ def process_vaulted_card_payment(
     customer_id: int,
     token_id: str | None,
     payment_method: PaymentMethod,
+    otp_verified: bool = False,
 ) -> PaymentResult:
     """Authorise an owned saved card without returning its PAN to the browser."""
     # Retreive the card record
@@ -465,7 +556,79 @@ def process_vaulted_card_payment(
             "The selected payment method could not be used.",
             transaction,
         )
-    
+    if transaction.card_token_id is not None and transaction.card_token_id != record.token_id:
+        return PaymentResult(
+            False,
+            transaction.status,
+            "This payment was assessed using a different payment method.",
+            transaction,
+        )
+
+    try:
+        # Serialize assessment creation for this transaction. Network retries
+        # reuse the stored assessment and never create another card event.
+        transaction = db.session.scalar(
+            select(Transaction)
+            .where(Transaction.transaction_ref == transaction.transaction_ref)
+            .with_for_update()
+        )
+        assessment = _latest_fraud_assessment(transaction.transaction_ref)
+        if assessment is None:
+            assessment = _create_fraud_assessment(transaction, record)
+        elif transaction.card_token_id is None:
+            transaction.card_token_id = record.token_id
+        transaction.payment_method_id = payment_method.method_id
+
+        if assessment.decision == "review":
+            transaction.status = "flagged"
+            transaction.failure_code = "fraud_review"
+        elif assessment.decision == "otp" and not otp_verified:
+            transaction.status = "requires_otp"
+            transaction.failure_code = None
+        elif otp_verified:
+            transaction.status = "pending"
+            transaction.failure_code = None
+        db.session.commit()
+    except FraudModelError:
+        db.session.rollback()
+        transaction = db.session.get(Transaction, transaction.transaction_ref)
+        if transaction is not None:
+            transaction.status = "unknown"
+            transaction.failure_code = "fraud_model_unavailable"
+            try:
+                db.session.commit()
+            except SQLAlchemyError:
+                db.session.rollback()
+        return PaymentResult(
+            False,
+            "unknown",
+            "Security screening is temporarily unavailable. Please try again.",
+            transaction,
+        )
+    except SQLAlchemyError:
+        db.session.rollback()
+        return PaymentResult(
+            False,
+            "unknown",
+            "The security assessment could not be recorded. Please try again.",
+            transaction,
+        )
+
+    if assessment.decision == "review":
+        return PaymentResult(
+            False,
+            "flagged",
+            "This payment could not be approved and was not sent to the card network.",
+            transaction,
+        )
+    if assessment.decision == "otp" and not otp_verified:
+        return PaymentResult(
+            False,
+            "requires_otp",
+            "Enter the verification code sent to your email.",
+            transaction,
+        )
+
     return process_card_payment(
         transaction=transaction,
         customer_id=customer_id,

@@ -15,6 +15,11 @@ from control.merchant_bank_account_control import (
     has_verified_bank_account,
     list_bank_accounts,
 )
+from control.merchant_category_control import (
+    MERCHANT_BUSINESS_TYPE_LABELS,
+    MERCHANT_BUSINESS_TYPE_VALUES,
+    MERCHANT_BUSINESS_TYPES,
+)
 from control.merchant_transaction_control import (
     TRANSACTION_STATUSES,
     list_merchant_transactions,
@@ -39,14 +44,15 @@ MERCHANT_SCREENS = {
 @merchant_blueprint.route("/register/merchant", methods=["GET", "POST"])
 def register():
     if request.method == "GET":
-        return render_template("register-merchant.html")
+        return render_template(
+            "register-merchant.html", merchant_business_types=MERCHANT_BUSINESS_TYPES
+        )
 
     result = register_merchant(
         business_name=request.form.get("business_name", ""),
         uen=request.form.get("uen", ""),
         business_type=request.form.get("business_type", ""),
         email=request.form.get("email", ""),
-        poc=request.form.get("poc", ""),
         phone_num=request.form.get("phone_num", ""),
         password=request.form.get("password", ""),
         confirm_password=request.form.get("confirm_password", ""),
@@ -57,7 +63,9 @@ def register():
         return begin_email_verification(result.user)
 
     flash(result.message, "error")
-    return render_template("register-merchant.html"), 400
+    return render_template(
+        "register-merchant.html", merchant_business_types=MERCHANT_BUSINESS_TYPES
+    ), 400
 
 
 def _render_portal(*, screen: str | None = None, revealed_credential=None):
@@ -112,6 +120,9 @@ def _render_portal(*, screen: str | None = None, revealed_credential=None):
             revealed_credential=revealed_credential,
             bank_accounts=bank_accounts,
             supported_banks=SUPPORTED_BANKS,
+            merchant_business_types=MERCHANT_BUSINESS_TYPES,
+            merchant_business_type_values=MERCHANT_BUSINESS_TYPE_VALUES,
+            merchant_business_type_labels=MERCHANT_BUSINESS_TYPE_LABELS,
             has_verified_settlement_account=has_verified_settlement_account,
             merchant_transactions=merchant_transactions,
             transaction_statuses=TRANSACTION_STATUSES,
@@ -188,7 +199,6 @@ def update_profile():
         uen=request.form.get("uen", ""),
         business_type=request.form.get("business_type", ""),
         email=request.form.get("email", ""),
-        poc=request.form.get("poc", ""),
         phone_num=request.form.get("phone_num", ""),
         ip_address=client_ip_address(),
     )
