@@ -7,6 +7,7 @@ from flask import Flask
 
 from boundary.admin_boundary import admin_blueprint
 from boundary.customer_boundary import customer_blueprint
+from boundary.fraud_api import fraud_blueprint
 from boundary.home_boundary import home_blueprint
 from boundary.login_boundary import login_blueprint
 from boundary.merchant_boundary import merchant_blueprint
@@ -60,6 +61,7 @@ def create_app() -> Flask:
     app.register_blueprint(merchant_blueprint)
     app.register_blueprint(admin_blueprint)
     app.register_blueprint(payment_blueprint)
+    app.register_blueprint(fraud_blueprint)
 
     return app
 
