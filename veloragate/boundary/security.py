@@ -30,7 +30,11 @@ def validate_csrf() -> None:
     # not a browser session.  They therefore cannot carry a session CSRF token.
     # Keep this exception deliberately narrow: the hosted checkout confirmation is
     # a browser form and remains CSRF protected.
-    if request.endpoint in {"payment.create_payment_intent", "payment.merchant_reconcile_transaction"}:
+    if request.endpoint in {
+        "payment.create_payment_intent",
+        "payment.merchant_reconcile_transaction",
+        "merchant_fraud.report_outcome",
+    }:
         return
 
     expected = session.get(_CSRF_SESSION_KEY)
