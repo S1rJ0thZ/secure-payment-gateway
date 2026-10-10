@@ -41,7 +41,7 @@
           | replace('%7btransaction_ref%7d', transaction.transaction_ref)
           | replace('{transaction_ref}', transaction.transaction_ref)
           | replace('/transaction_ref', '/' ~ transaction.transaction_ref) %}
-      <p><a href="{{ return_url }}">Return to merchant</a></p>
+      <p class="return-action"><a class="return-button" href="{{ return_url }}">Return to merchant</a></p>
     {% endif %}
   </main>
 </body>

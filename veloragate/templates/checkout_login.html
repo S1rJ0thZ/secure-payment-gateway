@@ -1,0 +1,65 @@
+<!doctype html>
+<html class="no-js" lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Sign in to continue your secure VeloraGate payment">
+  <title>Secure checkout login — VeloraGate</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body class="checkout-auth-body">
+  <main class="checkout-auth-shell">
+    <header class="checkout-auth-header">
+      <img src="{{ url_for('static', filename='assets/veloragate-logo.svg') }}" alt="VeloraGate">
+      <span><i data-lucide="lock-keyhole"></i> Secure checkout</span>
+    </header>
+
+    <section class="checkout-auth-card" aria-labelledby="checkout-login-title">
+      <span class="checkout-auth-icon" aria-hidden="true"><i data-lucide="user-round-check"></i></span>
+      <h1 id="checkout-login-title">Sign in to continue</h1>
+      <p>Use your VeloraGate customer account to access your saved payment methods.</p>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+          <div class="auth-flash auth-flash-{{ category }}" role="status">{{ message }}</div>
+        {% endfor %}
+      {% endwith %}
+
+      <form method="post" action="{{ url_for('auth.login') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ next_path or '' }}">
+        <input type="hidden" name="context" value="checkout">
+
+        <div class="form-field">
+          <label for="login-email">Customer email</label>
+          <input class="input" id="login-email" name="email" type="email" autocomplete="username" required autofocus>
+        </div>
+
+        <div class="form-field checkout-auth-password">
+          <label for="login-password">Password</label>
+          <div class="password-input-wrap">
+            <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" required>
+            <button class="password-toggle" type="button" aria-label="Show password" aria-controls="login-password">
+              <i data-lucide="eye"></i>
+            </button>
+          </div>
+        </div>
+
+        <button class="btn btn-primary checkout-auth-submit" type="submit">
+          Continue to payment <i data-lucide="arrow-right"></i>
+        </button>
+      </form>
+
+      <div class="checkout-auth-register">
+        <span>New to VeloraGate?</span>
+        <a href="{{ url_for('customer.register') }}">Create a customer account</a>
+      </div>
+    </section>
+
+    <p class="checkout-auth-security"><i data-lucide="shield-check"></i> Your merchant never receives your login credentials or card details.</p>
+  </main>
+
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="{{ url_for('static', filename='js/login.js') }}"></script>
+</body>
+</html>

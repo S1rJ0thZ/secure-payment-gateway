@@ -20,6 +20,7 @@ const VG = {
     this.initMotion();
     this.initCharts();
     this.initTabs();
+    this.initFraudRules();
     this.initPreviewActions();
     this.openInitialModal();
     this.initOtpInputs();
@@ -472,6 +473,159 @@ const VG = {
     });
   },
 
+  initFraudRules() {
+    const cards = [...document.querySelectorAll('[data-fraud-rule]')];
+    if (!cards.length) return;
+
+    cards.forEach((card) => {
+      const enabled = card.querySelector('[data-rule-enabled]');
+      const range = card.querySelector('[data-rule-range]');
+      const number = card.querySelector('[data-rule-number]');
+      const startTime = card.querySelector('[data-rule-time-start]');
+      const endTime = card.querySelector('[data-rule-time-end]');
+
+      const refreshCard = () => {
+        const isEnabled = Boolean(enabled?.checked);
+        card.classList.toggle('is-enabled', isEnabled);
+        card.querySelectorAll('[data-rule-control]').forEach((control) => {
+          control.disabled = !isEnabled;
+        });
+        this.updateFraudRuleActiveCount();
+      };
+
+      const syncRange = (source, normaliseNumber = true) => {
+        if (!range || !number) return;
+        const minimum = Number(range.min);
+        const maximum = Number(range.max);
+        if (String(source.value).trim() === '') return;
+        const rawValue = Number(source.value);
+        if (!Number.isFinite(rawValue)) return;
+        const value = Math.min(maximum, Math.max(minimum, rawValue));
+        range.value = String(value);
+        if (source !== number || normaliseNumber) number.value = String(value);
+        const output = card.querySelector('[data-rule-output]');
+        if (output) output.textContent = this.formatFraudRuleValue(value, range.dataset.format);
+      };
+
+      const updateTimeWindow = () => {
+        const output = card.querySelector('[data-rule-time-output]');
+        if (!output || !startTime || !endTime) return;
+        output.textContent = `${this.formatRuleTime(startTime.value)}–${this.formatRuleTime(endTime.value)}`;
+      };
+
+      enabled?.addEventListener('change', refreshCard);
+      range?.addEventListener('input', () => syncRange(range));
+      number?.addEventListener('input', () => syncRange(number, false));
+      number?.addEventListener('blur', () => {
+        if (number.value.trim() === '' && range) number.value = range.value;
+        syncRange(number);
+      });
+      startTime?.addEventListener('input', updateTimeWindow);
+      endTime?.addEventListener('input', updateTimeWindow);
+
+      if (range) syncRange(range);
+      updateTimeWindow();
+      refreshCard();
+    });
+
+    this.fraudRuleDefaults = this.collectFraudRules();
+    try {
+      const saved = window.localStorage.getItem('veloragate.fraudRules.v1');
+      if (saved) this.applyFraudRuleConfiguration(JSON.parse(saved));
+    } catch (_) {
+      // The controls remain usable when browser storage is unavailable or invalid.
+    }
+  },
+
+  formatFraudRuleValue(value, format) {
+    if (format === 'currency') return `SGD ${Number(value).toLocaleString('en-SG')}`;
+    if (format === 'percent') return `${value}%`;
+    if (format === 'seconds') return `${value} second${Number(value) === 1 ? '' : 's'}`;
+    return String(value);
+  },
+
+  formatRuleTime(value) {
+    const [hourText, minuteText] = String(value || '00:00').split(':');
+    const hour = Number(hourText);
+    const suffix = hour >= 12 ? 'PM' : 'AM';
+    const displayHour = hour % 12 || 12;
+    return `${displayHour}:${minuteText || '00'} ${suffix}`;
+  },
+
+  updateFraudRuleActiveCount() {
+    const toggles = [...document.querySelectorAll('[data-fraud-rule] [data-rule-enabled]')];
+    const count = toggles.filter((toggle) => toggle.checked).length;
+    const badge = document.querySelector('[data-fraud-active-count]');
+    if (badge) {
+      badge.textContent = `${count} of ${toggles.length} enabled`;
+      badge.className = `status-badge ${count ? 'status-success' : 'status-info'}`;
+    }
+  },
+
+  collectFraudRules() {
+    const configuration = {};
+    document.querySelectorAll('[data-fraud-rule]').forEach((card) => {
+      const id = card.dataset.fraudRule;
+      const range = card.querySelector('[data-rule-range]');
+      configuration[id] = {
+        enabled: Boolean(card.querySelector('[data-rule-enabled]')?.checked),
+        threshold: range ? Number(range.value) : undefined,
+        startTime: card.querySelector('[data-rule-time-start]')?.value,
+        endTime: card.querySelector('[data-rule-time-end]')?.value,
+        action: card.querySelector('[data-rule-action]')?.value || 'otp'
+      };
+    });
+    return configuration;
+  },
+
+  applyFraudRuleConfiguration(configuration) {
+    if (!configuration || typeof configuration !== 'object') return;
+    document.querySelectorAll('[data-fraud-rule]').forEach((card) => {
+      const values = configuration[card.dataset.fraudRule];
+      if (!values || typeof values !== 'object') return;
+      const enabled = card.querySelector('[data-rule-enabled]');
+      const range = card.querySelector('[data-rule-range]');
+      const number = card.querySelector('[data-rule-number]');
+      const startTime = card.querySelector('[data-rule-time-start]');
+      const endTime = card.querySelector('[data-rule-time-end]');
+      const action = card.querySelector('[data-rule-action]');
+
+      if (enabled) enabled.checked = Boolean(values.enabled);
+      if (range && Number.isFinite(Number(values.threshold))) {
+        const threshold = Math.min(Number(range.max), Math.max(Number(range.min), Number(values.threshold)));
+        range.value = String(threshold);
+        if (number) number.value = String(threshold);
+      }
+      if (startTime && /^\d{2}:\d{2}$/.test(values.startTime || '')) startTime.value = values.startTime;
+      if (endTime && /^\d{2}:\d{2}$/.test(values.endTime || '')) endTime.value = values.endTime;
+      if (action && [...action.options].some((option) => option.value === values.action)) action.value = values.action;
+
+      enabled?.dispatchEvent(new Event('change'));
+      range?.dispatchEvent(new Event('input'));
+      startTime?.dispatchEvent(new Event('input'));
+    });
+    this.updateFraudRuleActiveCount();
+  },
+
+  saveFraudRules() {
+    try {
+      window.localStorage.setItem('veloragate.fraudRules.v1', JSON.stringify(this.collectFraudRules()));
+      this.toast('Supplementary rules saved in this browser only. Payment decisions are unchanged.', 'success');
+    } catch (_) {
+      this.toast('This browser could not save the rule configuration.', 'danger');
+    }
+  },
+
+  resetFraudRules() {
+    this.applyFraudRuleConfiguration(this.fraudRuleDefaults);
+    try {
+      window.localStorage.removeItem('veloragate.fraudRules.v1');
+    } catch (_) {
+      // Resetting the visible controls does not depend on browser storage.
+    }
+    this.toast('Supplementary rules reset to their disabled defaults.');
+  },
+
   initPreviewActions() {
     document.addEventListener('click', (event) => {
       const action = event.target.closest('[data-action]');
@@ -494,6 +648,8 @@ const VG = {
         customerTransaction: () => this.showCustomerTransaction(action),
         adminAccount: () => this.showAdminAccount(action),
         adminTransaction: () => this.showAdminTransaction(action),
+        saveFraudRules: () => this.saveFraudRules(),
+        resetFraudRules: () => this.resetFraudRules(),
         switchScreen: () => document.querySelector(`[data-screen-target="${action.dataset.target}"]`)?.click()
       };
       actions[type]?.();

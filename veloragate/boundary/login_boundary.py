@@ -40,6 +40,14 @@ def _safe_next_path(candidate: str | None) -> str | None:
     return candidate
 
 
+def _checkout_next_path(candidate: str | None) -> str | None:
+    """Return a validated hosted-checkout destination, if supplied."""
+    next_path = _safe_next_path(candidate)
+    if next_path and next_path.startswith("/checkout/"):
+        return next_path
+    return None
+
+
 def begin_email_verification(user: User):
     """Remember the pending account and send it a fresh registration OTP."""
     session.clear()
@@ -97,14 +105,46 @@ def role_required(required_role: str):
 
 @login_blueprint.route("/login", methods=["GET", "POST"])
 def login():
-    if request.method == "GET":
-        if endpoint := ROLE_ENDPOINTS.get(session.get("role")):
-            return redirect(url_for(endpoint))
-        return render_template(
-            "login.html", next_path=_safe_next_path(request.args.get("next"))
+    requested_next = (
+        request.args.get("next")
+        if request.method == "GET"
+        else request.form.get("next")
+    )
+    next_path = _safe_next_path(requested_next)
+    checkout_context = (
+        (
+            request.args.get("context")
+            if request.method == "GET"
+            else request.form.get("context")
         )
+        == "checkout"
+        and _checkout_next_path(requested_next) is not None
+    )
 
-    next_path = _safe_next_path(request.form.get("next"))
+    if request.method == "GET":
+        if not checkout_context and (
+            endpoint := ROLE_ENDPOINTS.get(session.get("role"))
+        ):
+            return redirect(url_for(endpoint))
+        if checkout_context:
+            signed_in_user = (
+                db.session.get(User, session.get("user_id"))
+                if session.get("user_id") is not None
+                else None
+            )
+            if (
+                signed_in_user is not None
+                and signed_in_user.role == "customer"
+                and signed_in_user.account_status == "active"
+            ):
+                return redirect(next_path)
+            return render_template(
+                "checkout_login.html",
+                next_path=next_path,
+            )
+        return render_template(
+            "login.html", next_path=next_path
+        )
 
     result = authenticate_user(
         email=request.form.get("email", ""),
@@ -117,10 +157,19 @@ def login():
             return begin_email_verification(result.user)
         flash(result.message, "error")
         if next_path:
-            return redirect(url_for("auth.login", next=next_path))
+            return redirect(url_for(
+                "auth.login",
+                next=next_path,
+                context="checkout" if checkout_context else None,
+            ))
         return redirect(url_for("auth.login"))
 
     user = result.user
+    if checkout_context and user.role != "customer":
+        flash("Sign in with a customer account to continue payment.", "error")
+        return redirect(url_for(
+            "auth.login", next=next_path, context="checkout"
+        ))
     endpoint = ROLE_ENDPOINTS[user.role]
 
     session.clear()
@@ -196,6 +245,11 @@ def resend_registration_otp():
 
 @login_blueprint.post("/logout")
 def logout():
+    checkout_next = (
+        _checkout_next_path(request.form.get("next"))
+        if request.form.get("context") == "checkout"
+        else None
+    )
     user_id = session.get("user_id")
     if user_id is not None:
         record_audit_log(
@@ -209,4 +263,8 @@ def logout():
         )
     session.clear()
     flash("You have been logged out.", "info")
+    if checkout_next:
+        return redirect(url_for(
+            "auth.login", next=checkout_next, context="checkout"
+        ))
     return redirect(url_for("auth.login"))

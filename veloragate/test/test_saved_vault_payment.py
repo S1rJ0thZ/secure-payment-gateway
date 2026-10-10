@@ -157,17 +157,61 @@ def main() -> None:
         assert transaction.settled_at is None
         assert transaction.settlement_failure_code is None
 
+        checkout_login = client.get(
+            f"/checkout/{transaction_ref}", follow_redirects=True
+        )
+        checkout_login_html = checkout_login.get_data(as_text=True)
+        assert checkout_login.status_code == 200
+        assert "Sign in to continue" in checkout_login_html
+        assert 'name="context" value="checkout"' in checkout_login_html
+        assert "Your portal." not in checkout_login_html
+
         with client.session_transaction() as browser_session:
             browser_session["user_id"] = customer_user.user_id
             browser_session["role"] = "customer"
             browser_session["email"] = customer_user.email
 
+        recognised_login = client.get(
+            "/login",
+            query_string={
+                "context": "checkout",
+                "next": f"/checkout/{transaction_ref}",
+            },
+        )
+        assert recognised_login.status_code == 302
+        assert recognised_login.headers["Location"].endswith(
+            f"/checkout/{transaction_ref}"
+        )
+
         checkout = client.get(f"/checkout/{transaction_ref}")
         checkout_html = checkout.get_data(as_text=True)
         assert checkout.status_code == 200
         assert "ending in 4242" in checkout_html
+        assert "Paying as" in checkout_html
+        assert customer_user.email in checkout_html
+        assert "Not you? Sign out" in checkout_html
         assert "4242424242424242" not in checkout_html
         assert card.pan_fingerprint not in checkout_html
+
+        logout_client = app.test_client()
+        with logout_client.session_transaction() as logout_session:
+            logout_session["user_id"] = customer_user.user_id
+            logout_session["role"] = "customer"
+            logout_session["email"] = customer_user.email
+            logout_session["_csrf_token"] = "checkout-sign-out-token"
+        signed_out = logout_client.post(
+            "/logout",
+            data={
+                "_csrf_token": "checkout-sign-out-token",
+                "context": "checkout",
+                "next": f"/checkout/{transaction_ref}",
+            },
+            follow_redirects=True,
+        )
+        assert signed_out.status_code == 200
+        assert "Sign in to continue" in signed_out.get_data(as_text=True)
+        with logout_client.session_transaction() as logout_session:
+            assert "user_id" not in logout_session
 
         with client.session_transaction() as browser_session:
             csrf = browser_session["_csrf_token"]

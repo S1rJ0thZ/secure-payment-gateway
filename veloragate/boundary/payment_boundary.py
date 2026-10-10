@@ -283,7 +283,7 @@ def checkout(transaction_ref: str):
         # Redirect to the to login page to request authorisation and set the next route
         #   redirect(url, next)
         #       * next    --> Set the next path after rendering the current page
-        return redirect(url_for("auth.login", next=next_path))
+        return redirect(url_for("auth.login", next=next_path, context="checkout"))
 
     if transaction.status == "requires_otp":
         if transaction.customer_id != user.user_id:
@@ -296,6 +296,7 @@ def checkout(transaction_ref: str):
     return render_template(
         "checkout.html",
         transaction=transaction,
+        checkout_customer=user,
         vault_cards=list_active_vault_cards(user.user_id),
     )
 

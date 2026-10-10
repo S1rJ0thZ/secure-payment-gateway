@@ -11,12 +11,13 @@
     h1 { margin: 0 0 8px; font-size: 1.8rem; } h2 { font-size: 1.05rem; margin: 26px 0 6px; } .muted { margin: 0; color: #5d6c82; }
     .summary { margin: 26px 0; padding: 18px; border: 1px solid #dde5f0; border-radius: 12px; } .summary div { display: flex; justify-content: space-between; gap: 20px; padding: 6px 0; } .total { font-size: 1.2rem; font-weight: 800; }
     .flash, .notice, .empty { margin: 16px 0; padding: 13px 15px; border-radius: 10px; line-height: 1.45; } .flash-error { color: #992c2c; background: #ffeded; } .notice { color: #174c86; background: #eef6ff; }
+    .checkout-account { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 24px 0; padding: 13px 15px; border: 1px solid #dbe4f1; border-radius: 11px; background: #f8faff; } .checkout-account-copy { min-width: 0; display: grid; gap: 3px; } .checkout-account-copy span { color: #607087; font-size: .8rem; font-weight: 650; } .checkout-account-copy strong { overflow: hidden; color: #172033; font-size: .92rem; text-overflow: ellipsis; white-space: nowrap; } .checkout-signout { flex: 0 0 auto; border: 1px solid #cbd7e6; border-radius: 8px; padding: 8px 12px; color: #36506f; background: #fff; font: inherit; font-size: .78rem; font-weight: 750; cursor: pointer; } .checkout-signout:hover { border-color: #8ba4c3; background: #f1f5fa; } .checkout-signout:focus-visible { outline: 3px solid rgba(21,94,209,.18); outline-offset: 2px; }
     .cards { display: grid; gap: 12px; margin-top: 15px; } .card-option { display: flex; align-items: center; gap: 14px; padding: 16px; border: 1px solid #d6e0ee; border-radius: 12px; cursor: pointer; transition: border-color .15s, background .15s; } .card-option:hover { border-color: #4c74ee; background: #f8faff; }
-    .card-option input { accent-color: #155ed1; width: 18px; height: 18px; } .card-brand { display: grid; place-items: center; width: 44px; height: 32px; border-radius: 7px; background: #edf2ff; color: #355fe6; font-size: .75rem; font-weight: 800; text-transform: uppercase; }
+    .card-option input { accent-color: #155ed1; width: 18px; height: 18px; } .card-brand { display: grid; place-items: center; flex: 0 0 96px; width: 96px; height: 32px; padding: 0 10px; border-radius: 7px; background: #edf2ff; color: #355fe6; font-size: .75rem; font-weight: 800; text-align: center; text-transform: uppercase; white-space: nowrap; } .card-brand-mastercard { font-size: .64rem; letter-spacing: -.035em; }
     .card-copy { display: grid; gap: 3px; flex: 1; } .card-copy strong { font-size: .98rem; } .card-copy span { color: #617087; font-size: .9rem; }.empty { text-align: center; border: 1px dashed #b9c8da; background: #f8faff; color: #586980; }
     .button, a.button { display: inline-block; border: 0; border-radius: 9px; padding: 13px 18px; background: #155ed1; color: #fff; font: inherit; font-weight: 750; text-decoration: none; cursor: pointer; } .button.full { width: 100%; margin-top: 22px; } .button:hover, a.button:hover { background: #104da9; }
     .security { border-top: 1px solid #e4eaf2; margin-top: 25px; padding-top: 16px; color: #5d6c82; font-size: .9rem; line-height: 1.45; }
-    @media (max-width: 500px) { main { padding: 24px; } .summary div { display: block; } .summary strong { display: block; margin-top: 4px; } }
+    @media (max-width: 500px) { main { padding: 24px; } .summary div { display: block; } .summary strong { display: block; margin-top: 4px; } .checkout-account { align-items: stretch; flex-direction: column; gap: 12px; } .checkout-signout { width: 100%; } }
   </style>
 </head>
 <body>
@@ -27,6 +28,19 @@
     {% for category, message in get_flashed_messages(with_categories=true) %}
       <div class="flash flash-{{ category }}" role="alert">{{ message }}</div>
     {% endfor %}
+
+    <section class="checkout-account" aria-label="Signed-in customer">
+      <div class="checkout-account-copy">
+        <span>Paying as</span>
+        <strong>{{ checkout_customer.email }}</strong>
+      </div>
+      <form method="post" action="{{ url_for('auth.logout') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="context" value="checkout">
+        <input type="hidden" name="next" value="{{ url_for('payment.checkout', transaction_ref=transaction.transaction_ref) }}">
+        <button class="checkout-signout" type="submit">Not you? Sign out</button>
+      </form>
+    </section>
 
     <section class="summary" aria-label="Payment summary">
       <div><span>Order</span><strong>{{ transaction.order_reference }}</strong></div>
@@ -42,7 +56,7 @@
           {% for card in vault_cards %}
             <label class="card-option" for="card-{{ loop.index }}">
               <input id="card-{{ loop.index }}" name="vault_token_id" type="radio" value="{{ card.token_id }}" {% if loop.first %}checked{% endif %}>
-              <span class="card-brand">{{ card.card_network }}</span>
+              <span class="card-brand{% if card.card_network|lower == 'mastercard' %} card-brand-mastercard{% endif %}">{{ card.card_network }}</span>
               <span class="card-copy"><strong>{{ card.card_network|title }} ending in {{ card.last_four_digits }}</strong><span>Expires {{ '%02d'|format(card.exp_month) }}/{{ card.exp_year }}</span></span>
             </label>
           {% endfor %}
