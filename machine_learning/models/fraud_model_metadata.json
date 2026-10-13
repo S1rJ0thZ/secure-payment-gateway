@@ -1,5 +1,5 @@
 {
-  "model_name": "XGBoost",
+  "model_name": "Random Forest",
   "feature_order": [
     "category",
     "amt",
@@ -40,10 +40,10 @@
     "shopping_pos",
     "travel"
   ],
-  "otp_threshold": 0.5595164895057678,
-  "review_threshold": 0.9684829711914062,
+  "otp_threshold": 0.06263661512087812,
+  "review_threshold": 0.29565126224023053,
   "model_version": "fraud-v1",
   "trained_rows": 1296675,
-  "test_pr_auc": 0.8958059864608932,
-  "test_roc_auc": 0.9979807202904747
+  "test_pr_auc": 0.889343497114506,
+  "test_roc_auc": 0.9942579056713752
 }

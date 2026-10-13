@@ -1,2 +1,2 @@
-Model,Accuracy,Fraud Precision,Fraud Recall,Fraud F1,ROC-AUC,PR-AUC,True Negatives,False Positives,False Negatives,True Positives
-XGBoost,0.9938,0.3796,0.9469,0.542,0.998,0.8958,550255,3319,114,2031
+Model,Accuracy,Challenge Precision,Challenge Recall,Challenge F1,ROC-AUC,PR-AUC,True Negatives,False Positives,False Negatives,True Positives,OTP Threshold,Review Threshold
+Random Forest,0.9951,0.4348,0.9273,0.5921,0.9943,0.8893,550989,2585,156,1989,0.0626,0.2957
