@@ -1,3 +1,7 @@
+import time
+
+script_start_time = time.perf_counter()
+
 import pandas as pd
 import numpy as np
 
@@ -31,8 +35,13 @@ print("\n# =========================================================")
 print("# 1. LOAD DATASETS")
 print("# =========================================================")
 
-train_df = pd.read_csv("machine_learning/data/fraudTrain.csv")
-test_df = pd.read_csv("machine_learning/data/fraudTest.csv")
+train_df = pd.read_csv(
+    "machine_learning/data/fraudTrain.csv"
+)
+
+test_df = pd.read_csv(
+    "machine_learning/data/fraudTest.csv"
+)
 
 print("Train shape:", train_df.shape)
 print("Test shape:", test_df.shape)
@@ -676,9 +685,9 @@ print("# =========================================================")
 # training is computationally expensive on this dataset.
 
 rf_n_estimators = [
-    500,
-    600,
-    700
+    900,
+    1100,
+    1300
 ]
 
 
@@ -897,10 +906,8 @@ print(
 
 
 xgb_n_estimators = [
+    100,
     300,
-    350,
-    400,
-    450,
     500
 ]
 
@@ -2147,13 +2154,24 @@ print("# 26B. VELORAGATE RISK DECISIONS")
 print("# =========================================================")
 
 
+# =========================================================
+# ASSIGN EACH TEST TRANSACTION TO A DECISION BAND
+# =========================================================
+#
+# ALLOW:
+#     risk score < OTP_THRESHOLD
+#
+# OTP:
+#     OTP_THRESHOLD <= risk score < REVIEW_THRESHOLD
+#
+# REVIEW:
+#     risk score >= REVIEW_THRESHOLD
+# =========================================================
+
 test_bands = np.select(
     [
-        final_probabilities
-        >= REVIEW_THRESHOLD,
-
-        final_probabilities
-        >= OTP_THRESHOLD
+        final_probabilities >= REVIEW_THRESHOLD,
+        final_probabilities >= OTP_THRESHOLD
     ],
     [
         "review",
@@ -2162,6 +2180,10 @@ test_bands = np.select(
     default="allow"
 )
 
+
+# =========================================================
+# COUNT TRANSACTIONS IN EACH DECISION BAND
+# =========================================================
 
 print(
     "\nTEST TRANSACTIONS BY DECISION"
@@ -2178,24 +2200,20 @@ for decision in [
         test_bands == decision
     )
 
-
-    transaction_count = (
+    transaction_count = int(
         decision_mask.sum()
     )
-
 
     percentage = (
         decision_mask.mean()
         * 100
     )
 
-
     fraud_count = int(
         y_final_test[
             decision_mask
         ].sum()
     )
-
 
     print(
         "\n",
@@ -2224,6 +2242,13 @@ for decision in [
 
 # =========================================================
 # FRAUD CHALLENGED
+# =========================================================
+#
+# Any transaction sent to OTP or REVIEW is considered
+# "challenged".
+#
+# This measures how many actual fraud cases were stopped
+# from simply being allowed through.
 # =========================================================
 
 challenged_mask = (
@@ -2273,6 +2298,432 @@ print(
         2
     ),
     "%"
+)
+
+
+# =========================================================
+# DECISION BAND QUALITY
+# =========================================================
+#
+# This section comes from fraud_detection1.py.
+#
+# Instead of only counting transactions, we check whether
+# the OTP and REVIEW bands actually concentrate fraud.
+#
+# Fraud rate:
+#     fraud transactions / transactions in that band
+#
+# Lift:
+#     fraud rate in band / overall population fraud rate
+#
+# Higher lift means that the band is much more concentrated
+# with fraud than the overall transaction population.
+# =========================================================
+
+base_fraud_rate = (
+    y_final_test.mean()
+)
+
+
+print(
+    "\nDECISION BAND QUALITY"
+)
+
+
+print(
+    "Band".ljust(10)
+    + "Transactions".rjust(14)
+    + "Share".rjust(10)
+    + "Fraud".rjust(9)
+    + "Fraud rate".rjust(13)
+    + "Lift".rjust(9)
+)
+
+
+for decision in [
+    "allow",
+    "otp",
+    "review"
+]:
+
+    mask = (
+        test_bands == decision
+    )
+
+    count = int(
+        mask.sum()
+    )
+
+    fraud = int(
+        y_final_test[
+            mask
+        ].sum()
+    )
+
+    if count > 0:
+
+        fraud_rate = (
+            fraud / count
+        )
+
+    else:
+
+        fraud_rate = 0
+
+
+    if base_fraud_rate > 0:
+
+        lift = (
+            fraud_rate
+            / base_fraud_rate
+        )
+
+    else:
+
+        lift = 0
+
+
+    print(
+        decision.ljust(10)
+        + f"{count:,}".rjust(14)
+        + f"{100 * count / len(y_final_test):.2f}%".rjust(10)
+        + f"{fraud:,}".rjust(9)
+        + f"{100 * fraud_rate:.2f}%".rjust(13)
+        + f"{lift:.1f}x".rjust(9)
+    )
+
+
+print(
+    "\nPopulation fraud rate:",
+    round(
+        100 * base_fraud_rate,
+        3
+    ),
+    "%"
+)
+
+
+review_mask = (
+    test_bands == "review"
+)
+
+
+challenged_mask = (
+    test_bands != "allow"
+)
+
+
+if total_fraud > 0:
+
+    fraud_caught_review_only = (
+        100
+        * y_final_test[
+            review_mask
+        ].sum()
+        / total_fraud
+    )
+
+    fraud_caught_review_and_otp = (
+        100
+        * y_final_test[
+            challenged_mask
+        ].sum()
+        / total_fraud
+    )
+
+else:
+
+    fraud_caught_review_only = 0
+    fraud_caught_review_and_otp = 0
+
+
+customer_friction_percentage = (
+    100
+    * challenged_mask.mean()
+)
+
+
+print(
+    "\nFraud caught by review alone:",
+    round(
+        fraud_caught_review_only,
+        1
+    ),
+    "%"
+)
+
+
+print(
+    "Fraud caught by review plus OTP:",
+    round(
+        fraud_caught_review_and_otp,
+        1
+    ),
+    "%"
+)
+
+
+print(
+    "Customers experiencing any friction(Transactions requiring extra verification (otp + review)):",
+    round(
+        customer_friction_percentage,
+        2
+    ),
+    "%"
+)
+
+print("\n# =========================================================")
+print("# 26C. EXPORT INDIVIDUAL TRANSACTION DECISIONS")
+print("# =========================================================")
+
+
+# =========================================================
+# CREATE FULL TRANSACTION DECISION TABLE
+# =========================================================
+#
+# raw_test_df contains the ORIGINAL test transaction rows.
+#
+# We now attach:
+#
+#     fraud_risk_score
+#     fraud_risk_percent
+#     decision
+#
+# to every transaction.
+# =========================================================
+
+decision_details = pd.read_csv(
+    "machine_learning/data/fraudTest.csv"
+)
+
+
+decision_details[
+    "fraud_risk_score"
+] = (
+    final_probabilities
+)
+
+
+decision_details[
+    "fraud_risk_percent"
+] = (
+    final_probabilities
+    * 100
+)
+
+
+decision_details[
+    "decision"
+] = (
+    test_bands
+)
+
+
+decision_details[
+    "decision"
+] = (
+    decision_details[
+        "decision"
+    ]
+    .str.upper()
+)
+
+
+# =========================================================
+# SPLIT TRANSACTIONS INTO THE THREE DECISION BANDS
+# =========================================================
+
+allow_transactions = (
+    decision_details[
+        decision_details[
+            "decision"
+        ]
+        == "ALLOW"
+    ]
+    .copy()
+)
+
+
+otp_transactions = (
+    decision_details[
+        decision_details[
+            "decision"
+        ]
+        == "OTP"
+    ]
+    .copy()
+)
+
+
+review_transactions = (
+    decision_details[
+        decision_details[
+            "decision"
+        ]
+        == "REVIEW"
+    ]
+    .copy()
+)
+
+
+# =========================================================
+# PRINT NUMBER OF TRANSACTIONS IN EACH BAND
+# =========================================================
+
+print(
+    "\nTRANSACTION ROW COUNTS"
+)
+
+
+print(
+    "ALLOW:",
+    len(
+        allow_transactions
+    )
+)
+
+
+print(
+    "OTP:",
+    len(
+        otp_transactions
+    )
+)
+
+
+print(
+    "REVIEW:",
+    len(
+        review_transactions
+    )
+)
+
+
+# =========================================================
+# PRINT SAMPLE ROWS
+# =========================================================
+#
+# We only show the first 10 in the terminal because the
+# complete dataset may contain hundreds of thousands of rows.
+#
+# The full results will be exported to Excel below.
+# =========================================================
+
+print(
+    "\nFIRST 5 ALLOW TRANSACTIONS"
+)
+
+
+print(
+    allow_transactions
+    .head(5)
+    .to_string(
+        index=False
+    )
+)
+
+
+print(
+    "\nFIRST 5 OTP TRANSACTIONS"
+)
+
+
+print(
+    otp_transactions
+    .head(5)
+    .to_string(
+        index=False
+    )
+)
+
+
+print(
+    "\nFIRST 5 REVIEW TRANSACTIONS"
+)
+
+
+print(
+    review_transactions
+    .head(5)
+    .to_string(
+        index=False
+    )
+)
+
+
+# =========================================================
+# EXPORT THE THREE DECISION BANDS TO EXCEL
+# =========================================================
+#
+# Excel workbook:
+#
+#     fraud_transaction_decisions.xlsx
+#
+# Sheets:
+#
+#     ALLOW
+#     OTP
+#     REVIEW
+#
+# Every row contains the original transaction information
+# plus:
+#
+#     fraud_risk_score
+#     fraud_risk_percent
+#     decision
+# =========================================================
+
+from pathlib import Path
+
+
+TRANSACTION_OUTPUT_DIR = Path(
+    "machine_learning/results"
+)
+
+
+TRANSACTION_OUTPUT_DIR.mkdir(
+    parents=True,
+    exist_ok=True
+)
+
+
+TRANSACTION_OUTPUT_FILE = (
+    TRANSACTION_OUTPUT_DIR
+    / "fraud_transaction_decisions.xlsx"
+)
+
+
+with pd.ExcelWriter(
+    TRANSACTION_OUTPUT_FILE,
+    engine="openpyxl"
+) as writer:
+
+    allow_transactions.to_excel(
+        writer,
+        sheet_name="ALLOW",
+        index=False
+    )
+
+    otp_transactions.to_excel(
+        writer,
+        sheet_name="OTP",
+        index=False
+    )
+
+    review_transactions.to_excel(
+        writer,
+        sheet_name="REVIEW",
+        index=False
+    )
+
+
+print(
+    "\nTRANSACTION DECISION EXCEL CREATED:"
+)
+
+
+print(
+    TRANSACTION_OUTPUT_FILE
 )
 
 print("\n# =========================================================")
@@ -2793,117 +3244,126 @@ def score_transaction(
     }
 
 
-print("\n# =========================================================")
-print("# 30. TEST SINGLE-TRANSACTION SCORING")
-print("# =========================================================")
-
-
-# Test whether the model can detect
-# unusual transaction amounts within
-# the same purchase category.
+# =========================================================
+# 30. TEST SINGLE-TRANSACTION SCORING
+# =========================================================
 
 test_transactions = [
-
     {
-        "name": "Normal food purchase",
-        "timestamp": "2020-07-01 12:30:00",
-        "category": "food_dining",
-        "amount": 10,
-        "customer_age": 23,
-        "seconds_since_previous_transaction": 3600
+        "label": "Normal shopping net purchase",
+        "timestamp": "2020-06-21 14:30:00",
+        "category": "shopping_net",
+        "amount": 20,
+        "customer_age": 30,
+        "seconds_since_previous_transaction": 7200
     },
 
-
     {
-        "name": "Unusually expensive food purchase",
-        "timestamp": "2020-07-01 12:35:00",
-        "category": "food_dining",
+        "label": "Suspicious shopping net purchase",
+        "timestamp": "2020-06-21 23:45:00",
+        "category": "shopping_net",
         "amount": 500,
-        "customer_age": 23,
-        "seconds_since_previous_transaction": 300
+        "customer_age": 30,
+        "seconds_since_previous_transaction": 120
     },
 
-
     {
-        "name": "Extremely unusual food purchase",
-        "timestamp": "2020-07-01 12:40:00",
-        "category": "food_dining",
-        "amount": 5000,
-        "customer_age": 23,
-        "seconds_since_previous_transaction": 300
+        "label": "High-risk shopping net purchase",
+        "timestamp": "2020-06-22 02:15:00",
+        "category": "shopping_net",
+        "amount": 1000,
+        "customer_age": 30,
+        "seconds_since_previous_transaction": 30
     }
-
 ]
 
 
 for transaction in test_transactions:
 
-
     result = score_transaction(
         transaction
     )
 
-
-    print(
-        "\n----------------------------------------"
-    )
-
-
-    print(
-        transaction[
-            "name"
-        ]
-    )
-
-
-    print(
-        "----------------------------------------"
-    )
-
+    print("\n----------------------------------------")
+    print(transaction["label"])
+    print("----------------------------------------")
 
     print(
         "Category:",
-        transaction[
-            "category"
-        ]
+        transaction["category"]
     )
-
 
     print(
         "Amount:",
-        transaction[
-            "amount"
-        ]
+        transaction["amount"]
     )
 
+    print(
+        "Timestamp:",
+        transaction["timestamp"]
+    )
+
+    print(
+        "Seconds since previous transaction:",
+        transaction["seconds_since_previous_transaction"]
+    )
 
     print(
         "Risk score:",
-        result[
-            "risk_score"
-        ]
+        result["risk_score"]
     )
-
 
     print(
         "Decision:",
-        result[
-            "decision"
-        ]
+        result["decision"]
     )
-
 
     print(
         "OTP threshold:",
-        result[
-            "otp_threshold"
-        ]
+        result["otp_threshold"]
     )
-
 
     print(
         "Review threshold:",
-        result[
-            "review_threshold"
-        ]
+        result["review_threshold"]
     )
+
+
+print("\n# =========================================================")
+print("# TOTAL SCRIPT RUNTIME")
+print("# =========================================================")
+
+script_end_time = time.perf_counter()
+
+total_runtime_seconds = (
+    script_end_time
+    - script_start_time
+)
+
+total_runtime_minutes = (
+    total_runtime_seconds
+    / 60
+)
+
+total_runtime_hours = (
+    total_runtime_minutes
+    / 60
+)
+
+print(
+    "Total runtime:",
+    round(total_runtime_seconds, 2),
+    "seconds"
+)
+
+print(
+    "Total runtime:",
+    round(total_runtime_minutes, 2),
+    "minutes"
+)
+
+print(
+    "Total runtime:",
+    round(total_runtime_hours, 2),
+    "hours"
+)
