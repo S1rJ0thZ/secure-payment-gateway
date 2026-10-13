@@ -27,6 +27,11 @@ from sklearn.metrics import (
 
 from xgboost import XGBClassifier
 
+import json
+import joblib
+
+from pathlib import Path
+
 
 pd.set_option("display.max_columns", None)
 
@@ -2793,12 +2798,6 @@ print(
 print("\n# =========================================================")
 print("# 28. EXPORT FINAL MODEL")
 print("# =========================================================")
-
-
-import json
-import joblib
-
-from pathlib import Path
 
 
 MODEL_DIR = Path(
