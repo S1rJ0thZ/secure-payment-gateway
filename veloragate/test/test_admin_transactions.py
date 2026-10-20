@@ -19,6 +19,7 @@ from app import create_app  # noqa: E402
 from control.admin_transaction_control import list_admin_transactions  # noqa: E402
 from database import db  # noqa: E402
 from entity.admin import Admin  # noqa: E402
+from entity.audit_log import AuditLog  # noqa: E402
 from entity.customer import Customer  # noqa: E402
 from entity.fraud_assessment import FraudAssessment  # noqa: E402
 from entity.merchant import Merchant  # noqa: E402
@@ -54,7 +55,7 @@ class AdminTransactionTests(unittest.TestCase):
         now = datetime.now(UTC).replace(tzinfo=None)
         transactions = [
             Transaction(transaction_ref="TXN-ADMIN-OLDER", merchant_id=merchant_a.user_id, customer_id=customer_user.user_id, payment_method_id=method.method_id, order_reference="ORDER-ALPHA", amount=Decimal("8.00"), currency="SGD", transaction_type="payment", status="approved", idempotency_key="admin-idem-older", checkout_expires_at=now + timedelta(minutes=15), bank_authorisation_ref="BANKA:AUTH-1", settlement_status="settled", settlement_ref="SET-1", created_at=now - timedelta(days=1)),
-            Transaction(transaction_ref="TXN-ADMIN-LATEST", merchant_id=merchant_b.user_id, customer_id=customer_user.user_id, payment_method_id=method.method_id, order_reference="ORDER-BETA", amount=Decimal("22.50"), currency="SGD", transaction_type="payment", status="blocked", idempotency_key="admin-idem-latest", checkout_expires_at=now + timedelta(minutes=15), bank_authorisation_ref="BANKC:AUTH-2", failure_code="FRAUD_REVIEW", settlement_status="not_started", created_at=now),
+            Transaction(transaction_ref="TXN-ADMIN-LATEST", merchant_id=merchant_b.user_id, customer_id=customer_user.user_id, payment_method_id=method.method_id, order_reference="ORDER-BETA", amount=Decimal("22.50"), currency="SGD", transaction_type="payment", status="flagged", idempotency_key="admin-idem-latest", checkout_expires_at=now + timedelta(minutes=15), failure_code="fraud_review", settlement_status="not_started", created_at=now),
         ]
         db.session.add_all(transactions)
         db.session.flush()
@@ -78,6 +79,7 @@ class AdminTransactionTests(unittest.TestCase):
             browser_session["user_id"] = self.admin_id
             browser_session["role"] = "admin"
             browser_session["email"] = self.email
+            browser_session["_csrf_token"] = "admin-transaction-csrf"
         return client
 
     def test_query_is_newest_first_and_supports_relevant_filters(self):
@@ -92,10 +94,10 @@ class AdminTransactionTests(unittest.TestCase):
         )
         self.assertEqual(len(list_admin_transactions(search="Alpha Shop")), 1)
         self.assertEqual(len(list_admin_transactions(search="Casey Customer")), 2)
-        self.assertEqual(len(list_admin_transactions(status="blocked")), 1)
+        self.assertEqual(len(list_admin_transactions(status="flagged")), 1)
         self.assertEqual(len(list_admin_transactions(fraud_decision="allow")), 1)
         self.assertEqual(len(list_admin_transactions(fraud_decision="review")), 1)
-        self.assertEqual(len(list_admin_transactions(service="BANKC")), 1)
+        self.assertEqual(len(list_admin_transactions(service="UNROUTED")), 1)
         self.assertEqual(len(list_admin_transactions(min_amount="10", max_amount="30")), 1)
         today = datetime.now(UTC).strftime("%d %b %Y")
         self.assertEqual(len(list_admin_transactions(date_range=today)), 1)
@@ -107,15 +109,54 @@ class AdminTransactionTests(unittest.TestCase):
         self.assertLess(html.index("TXN-ADMIN-LATEST"), html.index("TXN-ADMIN-OLDER"))
         self.assertIn("Casey Customer", html)
         self.assertIn("Alpha Shop", html)
-        self.assertIn("BANKC", html)
+        self.assertIn("Not routed", html)
         self.assertIn("SGT", html)
         self.assertIn('name="transaction_min_amount"', html)
+        self.assertIn('data-admin-review-form', html)
+        self.assertIn('/admin/transactions/TXN-ADMIN-LATEST/review', html)
 
         filtered = self._client().get(
             "/admin?screen=transactions&transaction_fraud=allow&transaction_service=BANKA"
         ).get_data(as_text=True)
         self.assertIn("TXN-ADMIN-OLDER", filtered)
         self.assertNotIn("TXN-ADMIN-LATEST", filtered)
+
+    def test_admin_can_reject_a_flagged_payment(self):
+        client = self._client()
+        response = client.post(
+            "/admin/transactions/TXN-ADMIN-LATEST/review",
+            data={
+                "_csrf_token": "admin-transaction-csrf",
+                "action": "reject",
+            },
+            follow_redirects=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        transaction = db.session.get(Transaction, "TXN-ADMIN-LATEST")
+        self.assertEqual(transaction.status, "blocked")
+        self.assertEqual(transaction.failure_code, "fraud_review_rejected")
+        self.assertIn("Fraud review rejected", response.get_data(as_text=True))
+        audit = db.session.scalar(
+            db.select(AuditLog).where(
+                AuditLog.entity_id == "TXN-ADMIN-LATEST",
+                AuditLog.action == "payment.fraud_review_reject",
+            )
+        )
+        self.assertIsNotNone(audit)
+        self.assertEqual(audit.metadata_json["result"], "success")
+
+    def test_review_action_requires_csrf(self):
+        response = self._client().post(
+            "/admin/transactions/TXN-ADMIN-LATEST/review",
+            data={"action": "reject"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            db.session.get(Transaction, "TXN-ADMIN-LATEST").status,
+            "flagged",
+        )
 
 
 if __name__ == "__main__":

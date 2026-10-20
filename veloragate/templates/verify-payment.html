@@ -5,6 +5,7 @@
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
 <title>Verify Payment — VeloraGate</title>
 <link href="{{ url_for('static', filename='css/styles.css') }}" rel="stylesheet"/>
+<link href="{{ url_for('static', filename='css/payment-progress.css') }}" rel="stylesheet"/>
 </head>
 <body class="auth-body" data-home-url="{{ url_for('home.index') }}">
 <main class="auth-shell">
@@ -29,7 +30,7 @@
   {% endfor %}
 {% endwith %}
 
-<form method="post" action="{{ url_for('payment.verify_payment_otp', transaction_ref=transaction.transaction_ref) }}">
+<form method="post" action="{{ url_for('payment.verify_payment_otp', transaction_ref=transaction.transaction_ref) }}" data-payment-form data-progress-url="{{ url_for('payment.payment_progress', transaction_ref=transaction.transaction_ref) }}" data-start-stage="authorisation">
 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
 <div class="form-field full">
 <label for="payment-otp">Six-digit OTP</label>
@@ -37,11 +38,25 @@
 </div>
 <div class="auth-actions">
 <button class="btn btn-primary" type="submit">Verify and Continue Payment</button>
-<a class="btn btn-secondary" href="{{ url_for('payment.checkout', transaction_ref=transaction.transaction_ref) }}">Back</a>
+<button class="btn btn-secondary" type="submit" form="payment-otp-back-form">Back to Payment Methods</button>
 </div>
 </form>
 
-<form method="post" action="{{ url_for('payment.resend_payment_otp', transaction_ref=transaction.transaction_ref) }}" style="margin-top:16px">
+<form id="payment-otp-back-form" method="post" action="{{ url_for('payment.leave_payment_otp', transaction_ref=transaction.transaction_ref) }}" data-payment-secondary>
+<input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+</form>
+
+<section class="payment-progress" data-payment-progress hidden aria-live="polite" aria-labelledby="payment-progress-title">
+<div class="payment-progress-heading"><span class="payment-progress-pulse" aria-hidden="true"></span><div><h2 id="payment-progress-title">Processing your payment</h2><p data-progress-message>Verifying your code.</p></div></div>
+<ol class="payment-progress-steps">
+<li data-progress-step="fraud"><span class="payment-progress-marker" data-progress-marker>1</span><span><strong>Fraud assessment</strong><small>Security screening completed</small></span></li>
+<li data-progress-step="authorisation"><span class="payment-progress-marker" data-progress-marker>2</span><span><strong>Card authorisation</strong><small>Requesting approval from your issuer</small></span></li>
+<li data-progress-step="settlement"><span class="payment-progress-marker" data-progress-marker>3</span><span><strong>Settlement</strong><small>Transferring funds to the merchant</small></span></li>
+<li data-progress-step="payment"><span class="payment-progress-marker" data-progress-marker>4</span><span><strong>Payment complete</strong><small>Confirming the final payment outcome</small></span></li>
+</ol>
+</section>
+
+<form method="post" action="{{ url_for('payment.resend_payment_otp', transaction_ref=transaction.transaction_ref) }}" style="margin-top:16px" data-payment-secondary>
 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
 <button class="btn btn-secondary" type="submit" style="width:100%">Send a New OTP</button>
 </form>
@@ -50,5 +65,6 @@
 </main>
 <script src="https://unpkg.com/lucide@latest"></script>
 <script>if (window.lucide) { window.lucide.createIcons(); }</script>
+<script src="{{ url_for('static', filename='js/payment-progress.js') }}"></script>
 </body>
 </html>

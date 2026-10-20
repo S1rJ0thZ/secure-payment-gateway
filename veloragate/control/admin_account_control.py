@@ -35,6 +35,16 @@ class AdminAccountView:
         return f"{prefix}-{self.user_id:06d}"
 
 
+@dataclass(frozen=True)
+class AdminAccountStatusResult:
+    success: bool
+    changed: bool
+    message: str
+    role: str | None = None
+    previous_status: str | None = None
+    status: str | None = None
+
+
 def list_admin_accounts(
     *,
     search: str = "",
@@ -100,3 +110,84 @@ def list_admin_accounts(
         )
         for user, name in rows
     ]
+
+
+def set_admin_account_status(
+    *,
+    user_id: int,
+    status: str,
+    actor_id: int,
+) -> AdminAccountStatusResult:
+    """Suspend or reactivate an activated account from the admin portal."""
+    requested_status = (status or "").strip().lower()
+    if requested_status not in ACCOUNT_STATUSES:
+        return AdminAccountStatusResult(
+            False, False, "Select either active or suspended."
+        )
+
+    try:
+        user = db.session.scalar(
+            select(User).where(User.user_id == user_id).with_for_update()
+        )
+        if user is None or user.account_status not in ACCOUNT_STATUSES:
+            return AdminAccountStatusResult(
+                False, False, "Activated account could not be found."
+            )
+
+        previous_status = user.account_status
+        if requested_status == previous_status:
+            return AdminAccountStatusResult(
+                True,
+                False,
+                f"Account is already {requested_status}.",
+                user.role,
+                previous_status,
+                previous_status,
+            )
+
+        if user.user_id == actor_id and requested_status == "suspended":
+            return AdminAccountStatusResult(
+                False,
+                False,
+                "You cannot suspend the administrator account you are currently using.",
+                user.role,
+                previous_status,
+                previous_status,
+            )
+
+        if user.role == "admin" and requested_status == "suspended":
+            active_admin_ids = list(
+                db.session.scalars(
+                    select(User.user_id)
+                    .where(User.role == "admin", User.account_status == "active")
+                    .with_for_update()
+                )
+            )
+            if len(active_admin_ids) <= 1:
+                return AdminAccountStatusResult(
+                    False,
+                    False,
+                    "The last active administrator cannot be suspended.",
+                    user.role,
+                    previous_status,
+                    previous_status,
+                )
+
+        user.account_status = requested_status
+        db.session.commit()
+        action = "reactivated" if requested_status == "active" else "suspended"
+        return AdminAccountStatusResult(
+            True,
+            True,
+            f"Account {action} successfully.",
+            user.role,
+            previous_status,
+            requested_status,
+        )
+    except SQLAlchemyError:
+        db.session.rollback()
+        return AdminAccountStatusResult(
+            False,
+            False,
+            "Account status could not be updated. Please try again.",
+        )

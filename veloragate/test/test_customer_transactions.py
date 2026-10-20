@@ -16,6 +16,7 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["SECRET_KEY"] = "customer-transaction-test-secret"
 
 from app import create_app  # noqa: E402
+from control.customer_dashboard_control import load_customer_dashboard  # noqa: E402
 from control.customer_transaction_control import list_customer_transactions  # noqa: E402
 from database import db  # noqa: E402
 from entity.customer import Customer  # noqa: E402
@@ -110,6 +111,15 @@ class CustomerTransactionTests(unittest.TestCase):
         )
         self.assertNotIn("TXN-OTHER-CUSTOMER", [row.transaction_ref for row in rows])
 
+    def test_dashboard_summary_is_scoped_and_database_backed(self):
+        dashboard = load_customer_dashboard(self.customer_id)
+        self.assertEqual(dashboard.total_payments, 2)
+        self.assertEqual(dashboard.successful, 1)
+        self.assertEqual(dashboard.pending, 0)
+        self.assertEqual(dashboard.flagged, 0)
+        self.assertEqual(dashboard.successful_value, Decimal("12.00"))
+        self.assertEqual(sum(dashboard.daily_values), 2)
+
     def test_history_and_recent_tables_render_real_customer_rows(self):
         response = self._client().get("/customer?screen=history")
         html = response.get_data(as_text=True)
@@ -119,6 +129,9 @@ class CustomerTransactionTests(unittest.TestCase):
         self.assertIn("History Merchant", html)
         self.assertIn("insufficient_funds", html)
         self.assertNotIn("TXN-OTHER-CUSTOMER", html)
+        self.assertIn('data-chart-source="customer_activity"', html)
+        self.assertIn('"customer_activity"', html)
+        self.assertIn('SGD 12.00 successfully paid', html)
 
         filtered = self._client().get(
             "/customer?screen=history&customer_transaction_status=approved"

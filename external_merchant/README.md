@@ -9,7 +9,7 @@ card numbers or CVCs.
 From the FYP folder:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r .\external_merchant\requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r .\requirements.txt
 Copy-Item .\external_merchant\.env.example .\external_merchant\.env
 .\.venv\Scripts\python.exe .\external_merchant\app.py
 ```

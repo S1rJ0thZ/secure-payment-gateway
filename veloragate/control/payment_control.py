@@ -2,11 +2,7 @@
 #
 # File name: payment_control.py
 
-"""Payment validation, card vaulting, and simulated card authorisation.
-
-Fraud evaluation is deliberately not invoked here. It is a later pipeline stage,
-not a prerequisite for the mid-project payment demonstration.
-"""
+"""Payment validation, fraud gating, vaulting, and card authorisation."""
 
 import hashlib
 import hmac
@@ -24,8 +20,14 @@ from cryptography.exceptions import InvalidTag
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from control.bank_client import CardNetworkResponse, request_payment, resume_payment
+from control.bank_client import (
+    CardNetworkResponse,
+    check_authorisation,
+    request_payment,
+    resume_payment,
+)
 from control.fraud_model_control import FraudModelError, score_payment
+from control.fraud_rule_control import evaluate_supplementary_rules
 from control.merchant_bank_account_control import _cipher
 
 from database import db
@@ -105,15 +107,30 @@ def _create_fraud_assessment(
         customer_age=customer.age_on(model_time.date()),
         seconds_since_previous_transaction=transaction_gap,
     )
+    rule_evaluation = evaluate_supplementary_rules(
+        model_decision=result.decision,
+        amount=transaction.amount,
+        risk_score=result.risk_score,
+        transaction_time=model_time,
+        seconds_since_previous_transaction=transaction_gap,
+    )
+    feature_snapshot = dict(result.feature_snapshot)
+    feature_snapshot.update(
+        {
+            "model_decision": result.decision,
+            "supplementary_decision": rule_evaluation.decision,
+            "supplementary_rules": list(rule_evaluation.triggered_rules),
+        }
+    )
     assessment = FraudAssessment(
         transaction_ref=transaction.transaction_ref,
         risk_score=result.risk_score,
-        decision=result.decision,
+        decision=rule_evaluation.decision,
         model_name=result.model_name,
         model_version=result.model_version,
         otp_threshold=result.otp_threshold,
         review_threshold=result.review_threshold,
-        feature_snapshot=result.feature_snapshot,
+        feature_snapshot=feature_snapshot,
     )
     transaction.card_token_id = card.token_id
     transaction.customer_id = card.customer_id
@@ -132,6 +149,7 @@ class PaymentResult:
     status: str
     message: str
     transaction: Transaction | None = None
+    review_resolved: bool = False
 
 
 def _record_network_result(transaction: Transaction, response: CardNetworkResponse) -> PaymentResult:
@@ -443,11 +461,21 @@ def active_card_method() -> PaymentMethod | None:
 
 # Send authorisation request to the bank (with plaintext PAN)
 def process_card_payment(
-    *, transaction: Transaction, customer_id: int, pan: str, payment_method: PaymentMethod
+    *,
+    transaction: Transaction,
+    customer_id: int,
+    pan: str,
+    payment_method: PaymentMethod,
+    fraud_review_approved: bool = False,
 ) -> PaymentResult:
     """Persist processing before contacting the bank, then record its decision."""
-    # Check if status is still pending
-    if transaction.status not in {"pending", "unknown"}:
+    # A flagged payment can enter the network only through the explicit admin
+    # review path. Ordinary checkout and retry calls remain limited to pending
+    # or uncertain payments.
+    allowed_statuses = {"pending", "unknown"}
+    if fraud_review_approved:
+        allowed_statuses.add("flagged")
+    if transaction.status not in allowed_statuses:
         return PaymentResult(
             False,
             transaction.status,
@@ -513,10 +541,209 @@ def reconcile_card_payment(transaction_ref: str) -> PaymentResult:
     transaction = db.session.get(Transaction, transaction_ref)
     if transaction is None:
         return PaymentResult(False, "unknown", "The payment record could not be found.")
-    if transaction.status in {"approved", "declined", "blocked", "cancelled"}:
+    if transaction.status in {"approved", "declined", "blocked", "flagged", "cancelled"}:
         return PaymentResult(transaction.status == "approved", transaction.status,
                              "Payment status is final.", transaction)
     return _record_network_result(transaction, resume_payment(transaction_ref))
+
+
+def card_payment_progress(transaction: Transaction) -> dict:
+    """Return customer-safe, real-time milestones for a card payment."""
+    steps = {
+        "fraud": "pending",
+        "authorisation": "pending",
+        "settlement": "pending",
+        "payment": "pending",
+    }
+    message = "Running fraud assessment."
+    assessment = _latest_fraud_assessment(transaction.transaction_ref)
+
+    if assessment is None:
+        if transaction.failure_code == "fraud_model_unavailable":
+            steps["fraud"] = "failed"
+            steps["payment"] = "failed"
+            message = "Security screening could not be completed."
+        else:
+            steps["fraud"] = "active"
+        return {"status": transaction.status, "steps": steps, "message": message}
+
+    steps["fraud"] = "complete"
+    if transaction.status == "flagged":
+        steps["payment"] = "action_required"
+        message = "This payment is awaiting manual fraud review."
+        return {"status": transaction.status, "steps": steps, "message": message}
+    if transaction.status == "requires_otp":
+        steps["authorisation"] = "action_required"
+        message = "Additional verification is required before authorisation."
+        return {"status": transaction.status, "steps": steps, "message": message}
+
+    if transaction.status == "processing":
+        steps["authorisation"] = "active"
+        message = "Requesting authorisation from the card issuer."
+        network_result = check_authorisation(transaction.transaction_ref)
+        if network_result.success and network_result.decision == "approved":
+            steps["authorisation"] = "complete"
+            if network_result.settlement_status == "settled":
+                steps["settlement"] = "complete"
+                steps["payment"] = "active"
+                message = "Settlement confirmed. Finalising your payment."
+            elif network_result.settlement_status == "failed":
+                steps["settlement"] = "failed"
+                steps["payment"] = "failed"
+                message = "The issuer approved the payment, but settlement failed."
+            else:
+                steps["settlement"] = "active"
+                message = "Authorisation approved. Settling funds with the merchant."
+        elif network_result.success and network_result.decision == "declined":
+            steps["authorisation"] = "failed"
+            steps["payment"] = "failed"
+            message = "The card issuer declined the payment."
+        return {"status": transaction.status, "steps": steps, "message": message}
+
+    if transaction.status == "approved":
+        steps["authorisation"] = "complete"
+        if transaction.settlement_status == "settled":
+            steps["settlement"] = "complete"
+            steps["payment"] = "complete"
+            message = "Payment successful."
+        else:
+            steps["settlement"] = "active"
+            steps["payment"] = "active"
+            message = "Authorisation approved. Settlement is still pending."
+    elif transaction.status == "declined":
+        if transaction.settlement_status == "failed":
+            steps["authorisation"] = "complete"
+            steps["settlement"] = "failed"
+            message = "Authorisation succeeded, but settlement failed."
+        else:
+            steps["authorisation"] = "failed"
+            message = "The card issuer declined the payment."
+        steps["payment"] = "failed"
+    elif transaction.status == "unknown":
+        if transaction.bank_authorisation_ref:
+            steps["authorisation"] = "complete"
+            steps["settlement"] = "active"
+            message = "Authorisation succeeded. Settlement is pending reconciliation."
+        else:
+            steps["authorisation"] = "failed"
+            message = "The card-network result could not be confirmed."
+        steps["payment"] = "failed"
+    elif transaction.status in {"blocked", "cancelled"}:
+        steps["payment"] = "failed"
+        message = "The payment did not proceed."
+    else:
+        steps["authorisation"] = "active"
+        message = "Preparing card authorisation."
+
+    return {"status": transaction.status, "steps": steps, "message": message}
+
+
+def resolve_flagged_card_payment(
+    *, transaction_ref: str, action: str
+) -> PaymentResult:
+    """Approve or reject a fraud-review hold exactly once.
+
+    Approval routes the originally selected vaulted card to the card network.
+    Rejection finalises the gateway decision without contacting the network.
+    """
+    if action not in {"approve", "reject"}:
+        return PaymentResult(False, "flagged", "Choose approve or reject.")
+
+    try:
+        transaction = db.session.scalar(
+            select(Transaction)
+            .where(Transaction.transaction_ref == transaction_ref)
+            .with_for_update()
+        )
+        if transaction is None:
+            return PaymentResult(False, "unknown", "The payment record could not be found.")
+        if transaction.status != "flagged":
+            return PaymentResult(
+                False,
+                transaction.status,
+                "This payment is no longer awaiting fraud review.",
+                transaction,
+            )
+
+        assessment = _latest_fraud_assessment(transaction_ref)
+        if assessment is None or assessment.decision != "review":
+            return PaymentResult(
+                False,
+                transaction.status,
+                "This payment does not have a review decision to resolve.",
+                transaction,
+            )
+
+        if action == "reject":
+            transaction.status = "blocked"
+            transaction.failure_code = "fraud_review_rejected"
+            db.session.commit()
+            return PaymentResult(
+                False,
+                "blocked",
+                "Fraud review rejected. The payment was not sent to the card network.",
+                transaction,
+                True,
+            )
+
+        if (
+            transaction.customer_id is None
+            or transaction.card_token_id is None
+            or transaction.payment_method_id is None
+        ):
+            return PaymentResult(
+                False,
+                "flagged",
+                "The original payment details are incomplete, so this review cannot be approved.",
+                transaction,
+            )
+
+        card = get_active_vault_card(
+            customer_id=transaction.customer_id,
+            token_id=transaction.card_token_id,
+        )
+        payment_method = db.session.get(PaymentMethod, transaction.payment_method_id)
+        if card is None or payment_method is None or not payment_method.is_active:
+            return PaymentResult(
+                False,
+                "flagged",
+                "The original payment method is no longer available.",
+                transaction,
+            )
+        pan = decrypt_vaulted_pan(card)
+    except RuntimeError:
+        db.session.rollback()
+        return PaymentResult(
+            False,
+            "flagged",
+            "The original payment method could not be decrypted.",
+        )
+    except SQLAlchemyError:
+        db.session.rollback()
+        return PaymentResult(
+            False,
+            "flagged",
+            "The fraud review could not be resolved. Please try again.",
+        )
+
+    payment_result = process_card_payment(
+        transaction=transaction,
+        customer_id=transaction.customer_id,
+        pan=pan,
+        payment_method=payment_method,
+        fraud_review_approved=True,
+    )
+    review_resolved = (
+        payment_result.transaction is not None
+        and payment_result.transaction.status != "flagged"
+    )
+    return PaymentResult(
+        payment_result.success,
+        payment_result.status,
+        payment_result.message,
+        payment_result.transaction,
+        review_resolved,
+    )
 
 
 # Send card that is already saved in vault

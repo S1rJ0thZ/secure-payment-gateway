@@ -36,6 +36,7 @@ from entity.fraud_assessment import FraudAssessment  # noqa: E402
 from entity.merchant import Merchant  # noqa: E402
 from entity.merchant_bank_account import MerchantBankAccount  # noqa: E402
 from entity.merchant_api_key import MerchantAPIKey  # noqa: E402
+from entity.otp import OTP  # noqa: E402
 from entity.payment_method import PaymentMethod  # noqa: E402
 from entity.transaction import Transaction  # noqa: E402
 from entity.user import User  # noqa: E402
@@ -192,6 +193,11 @@ def main() -> None:
         assert "Not you? Sign out" in checkout_html
         assert "4242424242424242" not in checkout_html
         assert card.pan_fingerprint not in checkout_html
+        assert 'data-payment-progress' in checkout_html
+        assert f'/checkout/{transaction_ref}/progress' in checkout_html
+        assert 'Fraud assessment' in checkout_html
+        assert 'Card authorisation' in checkout_html
+        assert 'Settlement' in checkout_html
 
         logout_client = app.test_client()
         with logout_client.session_transaction() as logout_session:
@@ -321,7 +327,44 @@ def main() -> None:
         assert challenged.headers["Location"].endswith(f"/checkout/{third_ref}/otp")
         premature_network_call.assert_not_called()
         assert db.session.get(Transaction, third_ref).status == "requires_otp"
-        assert client.get(f"/checkout/{third_ref}/otp").status_code == 200
+        otp_page = client.get(f"/checkout/{third_ref}/otp")
+        assert otp_page.status_code == 200
+        assert f'/checkout/{third_ref}/otp/back' in otp_page.get_data(as_text=True)
+
+        active_challenge = OTP(
+            user_id=customer_user.user_id,
+            tx_ref=third_ref,
+            otp_hash=generate_password_hash("123456"),
+            expiry_time=datetime.now(UTC).replace(tzinfo=None) + timedelta(minutes=3),
+            attempts_count=3,
+            is_active=True,
+        )
+        db.session.add(active_challenge)
+        db.session.commit()
+        backed_out = client.post(
+            f"/checkout/{third_ref}/otp/back",
+            data={"_csrf_token": csrf},
+        )
+        assert backed_out.status_code == 302
+        assert backed_out.headers["Location"].endswith(f"/checkout/{third_ref}")
+        assert db.session.get(Transaction, third_ref).status == "pending"
+        db.session.refresh(active_challenge)
+        assert active_challenge.is_active is False
+        assert client.get(f"/checkout/{third_ref}").status_code == 200
+
+        with patch(
+            "boundary.payment_boundary.create_otp",
+            return_value=(True, "OTP successfully issued"),
+        ):
+            challenged_again = client.post(
+                f"/api/v1/payment-intents/{third_ref}/confirm",
+                data={"_csrf_token": csrf, "vault_token_id": card.token_id},
+            )
+        assert challenged_again.status_code == 302
+        assert challenged_again.headers["Location"].endswith(
+            f"/checkout/{third_ref}/otp"
+        )
+        assert db.session.get(Transaction, third_ref).status == "requires_otp"
 
         otp_bank_response = CardNetworkResponse(
             success=True, message="Payment settled.", decision="approved",
@@ -336,8 +379,17 @@ def main() -> None:
             otp_completed = client.post(
                 f"/checkout/{third_ref}/otp",
                 data={"_csrf_token": csrf, "otp": "123456"},
+                headers={
+                    "Accept": "application/json",
+                    "X-Requested-With": "payment-progress",
+                },
             )
         assert otp_completed.status_code == 200
+        assert otp_completed.is_json
+        assert otp_completed.get_json()["status"] == "approved"
+        assert otp_completed.get_json()["result_url"].endswith(
+            f"/checkout/{third_ref}/result"
+        )
         otp_network_call.assert_called_once()
         assert db.session.get(Transaction, third_ref).status == "approved"
         assessment_count = db.session.scalar(
@@ -346,6 +398,45 @@ def main() -> None:
             )
         )
         assert assessment_count == 1
+
+        live_headers = {**headers, "Idempotency-Key": "saved-vault-idempotency-0004"}
+        live_intent = client.post(
+            "/api/v1/payment-intents",
+            json={"order_reference": "ORDER-LIVE-4", "amount": "18.00", "currency": "SGD"},
+            headers=live_headers,
+        )
+        live_ref = live_intent.get_json()["transaction_ref"]
+        live_bank_response = CardNetworkResponse(
+            success=True, message="Payment settled.", decision="approved",
+            authorisation_id=4, signature_valid=True, bank_code="BANKA",
+            payment_status="approved", settlement_status="settled",
+            settlement_ref="SET-LIVE-4",
+        )
+        with patch(
+            "control.payment_control.request_payment",
+            return_value=live_bank_response,
+        ):
+            live_confirmed = client.post(
+                f"/api/v1/payment-intents/{live_ref}/confirm",
+                data={"_csrf_token": csrf, "vault_token_id": card.token_id},
+                headers={
+                    "Accept": "application/json",
+                    "X-Requested-With": "payment-progress",
+                },
+            )
+        assert live_confirmed.status_code == 200
+        assert live_confirmed.is_json
+        assert live_confirmed.get_json()["status"] == "approved"
+        assert live_confirmed.get_json()["result_url"].endswith(
+            f"/checkout/{live_ref}/result"
+        )
+        live_progress = client.get(f"/checkout/{live_ref}/progress")
+        assert live_progress.status_code == 200
+        assert all(
+            state == "complete"
+            for state in live_progress.get_json()["steps"].values()
+        )
+        assert client.get(f"/checkout/{live_ref}/result").status_code == 200
         print("saved vault checkout passed")
 
 

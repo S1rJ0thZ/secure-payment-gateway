@@ -30,7 +30,7 @@ from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
 
 from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, session, url_for
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.security import check_password_hash
 
@@ -41,6 +41,7 @@ from control.otp_control import create_otp, validate_otp
 from control.payment_control import (
     PaymentResult,
     active_card_method,
+    card_payment_progress,
     process_vaulted_card_payment,
     reconcile_card_payment,
     get_active_vault_card,
@@ -49,6 +50,7 @@ from control.payment_control import (
 from database import db
 from entity.merchant import Merchant
 from entity.merchant_api_key import MerchantAPIKey
+from entity.otp import OTP
 from entity.transaction import Transaction
 from entity.user import User
 
@@ -63,6 +65,22 @@ def _api_error(code: str, message: str, status: int):
 
 def _utc_now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _live_payment_request() -> bool:
+    return request.headers.get("X-Requested-With") == "payment-progress"
+
+
+def _live_payment_response(
+    result: PaymentResult, transaction: Transaction, http_status: int
+):
+    return jsonify(
+        status=result.status,
+        message=result.message,
+        result_url=url_for(
+            "payment.payment_result", transaction_ref=transaction.transaction_ref
+        ),
+    ), http_status
 
 
 def _merchant_from_credentials() -> Merchant | None:
@@ -292,12 +310,21 @@ def checkout(transaction_ref: str):
             url_for("payment.verify_payment_otp", transaction_ref=transaction_ref)
         )
     
+    # Once a transaction has been assessed, keep it bound to that payment
+    # method. This lets an OTP challenge return safely to checkout without
+    # silently switching the card underneath the recorded fraud assessment.
+    vault_cards = list_active_vault_cards(user.user_id)
+    if transaction.card_token_id is not None:
+        vault_cards = [
+            card for card in vault_cards if card.token_id == transaction.card_token_id
+        ]
+
     # Render checkout page with cards that belong only to this signed-in customer.
     return render_template(
         "checkout.html",
         transaction=transaction,
         checkout_customer=user,
-        vault_cards=list_active_vault_cards(user.user_id),
+        vault_cards=vault_cards,
     )
 
 
@@ -325,13 +352,42 @@ def confirm_payment_intent(transaction_ref: str):
 
     # Check if card record exists
     if selected_card is None:
+        if _live_payment_request():
+            return jsonify(
+                error="payment_method_unavailable",
+                message="Choose an available saved payment method.",
+            ), 400
         flash("Choose an available saved payment method.", "error")
         return redirect(url_for("payment.checkout", transaction_ref=transaction_ref))
 
     # Check if card method is active
     payment_method = active_card_method()
     if payment_method is None:
+        if _live_payment_request():
+            return jsonify(
+                error="payment_method_unavailable",
+                message="Card payments are not currently available.",
+            ), 503
         return render_template("payment_result.html", transaction=transaction, message="Card payments are not currently available."), 503
+
+    if transaction.customer_id is not None and transaction.customer_id != session["user_id"]:
+        abort(404)
+    if transaction.customer_id is None:
+        transaction.customer_id = session["user_id"]
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            if _live_payment_request():
+                return jsonify(
+                    error="payment_unavailable",
+                    message="The payment could not be started. Please try again.",
+                ), 503
+            return render_template(
+                "payment_result.html",
+                transaction=transaction,
+                message="The payment could not be started. Please try again.",
+            ), 503
 
     # Authorize card payment
     result = process_vaulted_card_payment(
@@ -375,13 +431,61 @@ def confirm_payment_intent(transaction_ref: str):
     )
 
     if result.status == "requires_otp":
+        if _live_payment_request():
+            return jsonify(
+                status=result.status,
+                message=result.message,
+                next_url=url_for(
+                    "payment.verify_payment_otp", transaction_ref=transaction_ref
+                ),
+            ), 202
         return redirect(
             url_for("payment.verify_payment_otp", transaction_ref=transaction_ref)
         )
 
     # Render the payment result page
     http_status = 200 if result.success else 202 if result.status == "unknown" else 409
+    if _live_payment_request():
+        return _live_payment_response(
+            result, result.transaction or transaction, http_status
+        )
     return render_template("payment_result.html", transaction=result.transaction or transaction, message=result.message), http_status
+
+
+@payment_blueprint.get("/checkout/<transaction_ref>/progress")
+@role_required("customer")
+def payment_progress(transaction_ref: str):
+    transaction = db.session.get(Transaction, transaction_ref)
+    if transaction is None or transaction.customer_id != session["user_id"]:
+        abort(404)
+    response = card_payment_progress(transaction)
+    response["result_url"] = url_for(
+        "payment.payment_result", transaction_ref=transaction_ref
+    )
+    return jsonify(response)
+
+
+@payment_blueprint.get("/checkout/<transaction_ref>/result")
+@role_required("customer")
+def payment_result(transaction_ref: str):
+    transaction = db.session.get(Transaction, transaction_ref)
+    if transaction is None or transaction.customer_id != session["user_id"]:
+        abort(404)
+    if transaction.status in {"pending", "requires_otp", "processing"}:
+        return redirect(url_for("payment.checkout", transaction_ref=transaction_ref))
+    messages = {
+        "approved": "Payment settled.",
+        "declined": "Payment declined.",
+        "blocked": "Payment blocked.",
+        "flagged": "This payment is awaiting manual review.",
+        "unknown": "Payment outcome requires reconciliation.",
+        "cancelled": "Payment cancelled.",
+    }
+    return render_template(
+        "payment_result.html",
+        transaction=transaction,
+        message=messages.get(transaction.status, "Payment status updated."),
+    )
 
 
 @payment_blueprint.route("/checkout/<transaction_ref>/otp", methods=["GET", "POST"])
@@ -411,16 +515,31 @@ def verify_payment_otp(transaction_ref: str):
 
     otp = request.form.get("otp", "").strip()
     if len(otp) != 6 or not otp.isdigit():
+        if _live_payment_request():
+            return jsonify(
+                error="invalid_otp",
+                message="The verification code must contain exactly six digits.",
+            ), 400
         flash("The verification code must contain exactly six digits.", "error")
         return render_template("verify-payment.html", transaction=transaction), 400
     if not validate_otp(
         session["user_id"], otp, tx_ref=transaction_ref
     ):
+        if _live_payment_request():
+            return jsonify(
+                error="invalid_otp",
+                message="The verification code is incorrect, expired, or inactive.",
+            ), 400
         flash("The verification code is incorrect, expired, or inactive.", "error")
         return render_template("verify-payment.html", transaction=transaction), 400
 
     payment_method = active_card_method()
     if payment_method is None or transaction.card_token_id is None:
+        if _live_payment_request():
+            return jsonify(
+                error="payment_method_unavailable",
+                message="The assessed payment method is no longer available.",
+            ), 503
         return render_template(
             "payment_result.html",
             transaction=transaction,
@@ -444,11 +563,61 @@ def verify_payment_otp(transaction_ref: str):
         metadata={"result": result.status, "otp_verified": True},
     )
     http_status = 200 if result.success else 202 if result.status == "unknown" else 409
+    if _live_payment_request():
+        return _live_payment_response(
+            result, result.transaction or transaction, http_status
+        )
     return render_template(
         "payment_result.html",
         transaction=result.transaction or transaction,
         message=result.message,
     ), http_status
+
+
+@payment_blueprint.post("/checkout/<transaction_ref>/otp/back")
+@role_required("customer")
+def leave_payment_otp(transaction_ref: str):
+    """Pause an OTP challenge and return to the retryable checkout screen."""
+    transaction = db.session.get(Transaction, transaction_ref)
+    if transaction is None or transaction.customer_id != session["user_id"]:
+        abort(404)
+    if (
+        transaction.status != "requires_otp"
+        or transaction.checkout_expires_at < _utc_now()
+    ):
+        return redirect(url_for("payment.checkout", transaction_ref=transaction_ref))
+
+    try:
+        db.session.execute(
+            update(OTP)
+            .where(
+                OTP.user_id == session["user_id"],
+                OTP.tx_ref == transaction_ref,
+                OTP.is_active.is_(True),
+            )
+            .values(is_active=False)
+        )
+        transaction.status = "pending"
+        transaction.failure_code = None
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        flash("The verification step could not be paused. Please try again.", "error")
+        return redirect(
+            url_for("payment.verify_payment_otp", transaction_ref=transaction_ref)
+        )
+
+    record_audit_log(
+        action="payment.otp_paused",
+        entity_type="transaction",
+        actor_id=session["user_id"],
+        target_id=transaction.merchant_id,
+        entity_id=transaction_ref,
+        ip_address=client_ip_address(),
+        metadata={"result": "pending"},
+    )
+    flash("Verification paused. You can restart it from the payment page.", "info")
+    return redirect(url_for("payment.checkout", transaction_ref=transaction_ref))
 
 
 @payment_blueprint.post("/checkout/<transaction_ref>/otp/resend")

@@ -5,11 +5,11 @@ VeloraGate is a Flask application with separate customer, merchant and administr
 ## Run
 
 From the FYP repository root, create the shared virtual environment and install
-the VeloraGate dependencies:
+the dependencies for all services:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r .\veloragate\requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r .\requirements.txt
 ```
 
 Copy `veloragate/.env.example` to `veloragate/.env`, configure the database and

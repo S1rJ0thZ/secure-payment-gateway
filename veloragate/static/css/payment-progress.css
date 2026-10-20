@@ -1,0 +1,84 @@
+.payment-progress {
+  margin-top: 24px;
+  padding: 22px;
+  border: 1px solid #dce5f1;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #fbfdff, #f4f7fc);
+}
+
+.payment-progress[hidden] { display: none; }
+
+.payment-progress-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.payment-progress-heading h2 { margin: 0 0 4px; color: #172033; font-size: 1.05rem; }
+.payment-progress-heading p { margin: 0; color: #607087; font-size: .88rem; line-height: 1.45; }
+
+.payment-progress-pulse {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
+  border: 3px solid #cdd9fb;
+  border-top-color: #3566ed;
+  border-radius: 50%;
+  animation: payment-progress-spin .8s linear infinite;
+}
+
+.payment-progress.is-finished .payment-progress-pulse {
+  border-color: #1a9b68;
+  background: #1a9b68;
+  animation: none;
+}
+
+.payment-progress.is-failed .payment-progress-pulse {
+  border-color: #d94757;
+  background: #d94757;
+  animation: none;
+}
+
+.payment-progress-steps { margin: 0; padding: 0; list-style: none; }
+.payment-progress-steps li { position: relative; display: grid; grid-template-columns: 34px 1fr; gap: 12px; min-height: 68px; color: #8995a7; }
+.payment-progress-steps li:not(:last-child)::after { content: ''; position: absolute; left: 16px; top: 34px; bottom: 0; width: 2px; background: #dde4ee; transition: background .25s ease; }
+.payment-progress-steps li.is-complete:not(:last-child)::after { background: #69c6a0; }
+.payment-progress-steps strong { display: block; margin-top: 2px; color: #7b8798; font-size: .92rem; transition: color .2s ease; }
+.payment-progress-steps small { display: block; margin-top: 3px; font-size: .78rem; line-height: 1.4; }
+
+.payment-progress-marker {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 2px solid #dce3ed;
+  border-radius: 50%;
+  background: #fff;
+  color: #8d98a8;
+  font-size: .78rem;
+  font-weight: 800;
+  transition: border-color .2s ease, background .2s ease, color .2s ease;
+}
+
+.payment-progress-steps li.is-active strong { color: #244fb9; }
+.payment-progress-steps li.is-active .payment-progress-marker { border-color: #3566ed; color: transparent; }
+.payment-progress-steps li.is-active .payment-progress-marker::after { content: ''; position: absolute; width: 10px; height: 10px; border: 2px solid #bbcaf8; border-top-color: #3566ed; border-radius: 50%; animation: payment-progress-spin .7s linear infinite; }
+.payment-progress-steps li.is-complete strong { color: #15734e; }
+.payment-progress-steps li.is-complete .payment-progress-marker { border-color: #1a9b68; background: #1a9b68; color: #fff; }
+.payment-progress-steps li.is-failed strong { color: #a72f3c; }
+.payment-progress-steps li.is-failed .payment-progress-marker { border-color: #d94757; background: #d94757; color: #fff; }
+.payment-progress-steps li.is-action-required strong { color: #9b6415; }
+.payment-progress-steps li.is-action-required .payment-progress-marker { border-color: #e2a139; background: #fff8e8; color: #9b6415; }
+
+[data-payment-form][aria-busy="true"] { display: none; }
+
+@keyframes payment-progress-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .payment-progress-pulse,
+  .payment-progress-steps li.is-active .payment-progress-marker::after { animation-duration: 1.8s; }
+}

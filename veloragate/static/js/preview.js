@@ -374,17 +374,27 @@ const VG = {
     Chart.defaults.color = '#7d899b';
     Chart.defaults.borderColor = '#edf0f4';
 
+    let dashboardChartData = {};
+    document.querySelectorAll('#admin-dashboard-data, [data-chart-data]').forEach((dashboardDataNode) => {
+      try {
+        Object.assign(dashboardChartData, JSON.parse(dashboardDataNode.textContent || '{}'));
+      } catch (_error) {
+        // Ignore one malformed payload without discarding other dashboards.
+      }
+    });
+
     document.querySelectorAll('canvas[data-chart]').forEach((canvas) => {
       const type = canvas.dataset.chart;
+      const suppliedData = dashboardChartData[canvas.dataset.chartSource] || null;
       let config;
       if (type === 'line') {
         config = {
           type: 'line',
           data: {
-            labels: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
+            labels: suppliedData?.labels || ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
             datasets: [{
               label: canvas.dataset.label || 'Payment volume',
-              data: [0, 0, 0, 0, 0, 0, 0],
+              data: suppliedData?.values || [0, 0, 0, 0, 0, 0, 0],
               borderColor: '#4f6ef7',
               backgroundColor: 'rgba(79,110,247,.10)',
               tension: .42,
@@ -400,10 +410,10 @@ const VG = {
         config = {
           type: 'doughnut',
           data: {
-            labels: ['Successful','Failed','Flagged'],
+            labels: suppliedData?.labels || ['Successful','Failed','Flagged'],
             datasets: [{
-              data: [0, 0, 0],
-              backgroundColor: ['#159a68','#dc4353','#7c4dff'],
+              data: suppliedData?.values || [0, 0, 0],
+              backgroundColor: ['#159a68','#dc4353','#7c4dff','#4f6ef7'],
               borderWidth: 0,
               hoverOffset: 5
             }]
@@ -420,8 +430,8 @@ const VG = {
         config = {
           type: 'bar',
           data: {
-            labels: ['00:00','04:00','08:00','12:00','16:00','20:00'],
-            datasets: [{ label: 'Transactions', data: [0,0,0,0,0,0], backgroundColor: '#4f6ef7', borderRadius: 7, maxBarThickness: 28 }]
+            labels: suppliedData?.labels || ['00:00','04:00','08:00','12:00','16:00','20:00'],
+            datasets: [{ label: canvas.dataset.label || 'Transactions', data: suppliedData?.values || [0,0,0,0,0,0], backgroundColor: '#4f6ef7', borderRadius: 7, maxBarThickness: 28 }]
           },
           options: this.chartOptions(false)
         };
@@ -529,11 +539,13 @@ const VG = {
     });
 
     this.fraudRuleDefaults = this.collectFraudRules();
+    const configurationNode = document.getElementById('fraud-rule-data');
     try {
-      const saved = window.localStorage.getItem('veloragate.fraudRules.v1');
-      if (saved) this.applyFraudRuleConfiguration(JSON.parse(saved));
+      if (configurationNode) {
+        this.applyFraudRuleConfiguration(JSON.parse(configurationNode.textContent || '{}'));
+      }
     } catch (_) {
-      // The controls remain usable when browser storage is unavailable or invalid.
+      // The disabled template defaults remain safe if configuration is invalid.
     }
   },
 
@@ -607,23 +619,53 @@ const VG = {
     this.updateFraudRuleActiveCount();
   },
 
-  saveFraudRules() {
+  async saveFraudRules() {
+    const configurationNode = document.getElementById('fraud-rule-data');
+    const url = configurationNode?.dataset.saveUrl;
+    const csrfToken = configurationNode?.dataset.csrfToken;
+    if (!url || !csrfToken) {
+      this.toast('The fraud-rule service is unavailable.', 'danger');
+      return;
+    }
     try {
-      window.localStorage.setItem('veloragate.fraudRules.v1', JSON.stringify(this.collectFraudRules()));
-      this.toast('Supplementary rules saved in this browser only. Payment decisions are unchanged.', 'success');
+      const response = await fetch(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken, Accept: 'application/json' },
+        body: JSON.stringify(this.collectFraudRules())
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || 'The rules could not be saved.');
+      this.applyFraudRuleConfiguration(payload.configuration);
+      configurationNode.textContent = JSON.stringify(payload.configuration);
+      this.toast(payload.message, 'success');
     } catch (_) {
-      this.toast('This browser could not save the rule configuration.', 'danger');
+      this.toast(_.message || 'The fraud-rule configuration could not be saved.', 'danger');
     }
   },
 
-  resetFraudRules() {
-    this.applyFraudRuleConfiguration(this.fraudRuleDefaults);
-    try {
-      window.localStorage.removeItem('veloragate.fraudRules.v1');
-    } catch (_) {
-      // Resetting the visible controls does not depend on browser storage.
+  async resetFraudRules() {
+    const configurationNode = document.getElementById('fraud-rule-data');
+    const url = configurationNode?.dataset.resetUrl;
+    const csrfToken = configurationNode?.dataset.csrfToken;
+    if (!url || !csrfToken) {
+      this.toast('The fraud-rule service is unavailable.', 'danger');
+      return;
     }
-    this.toast('Supplementary rules reset to their disabled defaults.');
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-CSRF-Token': csrfToken, Accept: 'application/json' }
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || 'The rules could not be reset.');
+      this.applyFraudRuleConfiguration(payload.configuration);
+      configurationNode.textContent = JSON.stringify(payload.configuration);
+      this.toast(payload.message, 'success');
+    } catch (_) {
+      this.toast(_.message || 'The fraud-rule configuration could not be reset.', 'danger');
+    }
   },
 
   initPreviewActions() {
@@ -640,8 +682,6 @@ const VG = {
         logout: () => this.confirmLogout(),
         editProfile: () => this.toggleProfileEdit(true),
         cancelProfile: () => this.toggleProfileEdit(false),
-        generateReport: () => this.showReport(),
-        toggleStatus: () => this.toggleStatus(action),
         copy: () => this.copyText(action.dataset.copy || ''),
         toggleFilter: () => this.toggleFilterPanel(action.dataset.target),
         merchantTransaction: () => this.showMerchantTransaction(action),
@@ -781,6 +821,12 @@ const VG = {
       badge.className = `status-badge ${statusClass}`;
       badge.textContent = status.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
     }
+    const reviewForm = drawer.querySelector('[data-admin-review-form]');
+    if (reviewForm) {
+      const reviewPending = status === 'flagged' && (action.dataset.risk || '').toLowerCase().startsWith('review');
+      reviewForm.classList.toggle('hidden', !reviewPending);
+      reviewForm.action = reviewPending ? (action.dataset.reviewUrl || '') : '';
+    }
     this.openDrawer('admin-transaction-drawer');
   },
 
@@ -855,22 +901,6 @@ const VG = {
     });
     document.querySelectorAll('[data-edit-state]').forEach((item) => item.classList.toggle('hidden', !editing));
     document.querySelectorAll('[data-view-state]').forEach((item) => item.classList.toggle('hidden', editing));
-  },
-
-  showReport() {
-    this.toast('Report generation requires backend transaction data.', 'primary');
-  },
-
-  toggleStatus(button) {
-    const row = button.closest('tr');
-    const badge = row?.querySelector('[data-status-badge]');
-    if (!badge) return;
-    const isEnabled = badge.textContent.trim() === 'Enabled' || badge.textContent.trim() === 'Active';
-    badge.textContent = isEnabled ? (button.dataset.kind === 'account' ? 'Suspended' : 'Disabled') : (button.dataset.kind === 'account' ? 'Active' : 'Enabled');
-    badge.className = `status-badge ${isEnabled ? 'status-neutral' : 'status-success'}`;
-    button.textContent = isEnabled ? (button.dataset.kind === 'account' ? 'Reactivate' : 'Enable') : (button.dataset.kind === 'account' ? 'Suspend' : 'Disable');
-    button.className = `btn btn-sm ${isEnabled ? 'btn-success' : 'btn-danger'}`;
-    this.toast('Status changes are not persisted until the Flask backend is connected.', 'success');
   },
 
   copyText(value) {

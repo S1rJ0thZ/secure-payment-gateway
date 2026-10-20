@@ -25,11 +25,18 @@ from control.fraud_model_control import (  # noqa: E402
     FraudModelError,
     FraudModelResult,
 )
+from control.fraud_rule_control import (  # noqa: E402
+    evaluate_supplementary_rules,
+    save_fraud_rule_configuration,
+)
 from control.merchant_bank_account_control import _cipher  # noqa: E402
 from control.otp_control import hash_otp, validate_otp  # noqa: E402
 from control.payment_control import (  # noqa: E402
     _create_fraud_assessment,
+    card_payment_progress,
     process_vaulted_card_payment,
+    reconcile_card_payment,
+    resolve_flagged_card_payment,
     vault_card,
 )
 from database import db  # noqa: E402
@@ -49,6 +56,7 @@ class FraudPaymentFlowTests(unittest.TestCase):
         cls.app = Flask("fraud-payment-flow-test")
         cls.app.config.update(
             TESTING=True,
+            SECRET_KEY="fraud-payment-flow-secret",
             SQLALCHEMY_DATABASE_URI="sqlite:///:memory:",
             SQLALCHEMY_TRACK_MODIFICATIONS=False,
         )
@@ -198,6 +206,16 @@ class FraudPaymentFlowTests(unittest.TestCase):
         )
         self.assertEqual(assessment.decision, "allow")
         self.assertAlmostEqual(assessment.risk_score, 0.10)
+        progress = card_payment_progress(transaction)
+        self.assertEqual(
+            progress["steps"],
+            {
+                "fraud": "complete",
+                "authorisation": "complete",
+                "settlement": "complete",
+                "payment": "complete",
+            },
+        )
 
     def test_fraud_model_receives_singapore_local_time(self):
         transaction = self._transaction("SINGAPORE-TIME")
@@ -282,6 +300,220 @@ class FraudPaymentFlowTests(unittest.TestCase):
             )
         self.assertEqual(result.status, "flagged")
         self.assertEqual(transaction.failure_code, "fraud_review")
+        network_call.assert_not_called()
+        progress = card_payment_progress(transaction)
+        self.assertEqual(progress["steps"]["fraud"], "complete")
+        self.assertEqual(progress["steps"]["payment"], "action_required")
+
+        with patch("control.payment_control.resume_payment") as resume_call:
+            reconciled = reconcile_card_payment(transaction.transaction_ref)
+        self.assertEqual(reconciled.status, "flagged")
+        resume_call.assert_not_called()
+
+    def test_supplementary_rule_escalates_live_model_decision(self):
+        configuration = {
+            "high-amount": {"enabled": True, "threshold": 100, "action": "otp"},
+            "rapid-repeat": {"enabled": False, "threshold": 60, "action": "otp"},
+            "high-risk-score": {
+                "enabled": False,
+                "threshold": 56,
+                "action": "review",
+            },
+            "unusual-time": {
+                "enabled": False,
+                "startTime": "22:00",
+                "endTime": "06:00",
+                "action": "otp",
+            },
+        }
+        saved = save_fraud_rule_configuration(
+            configuration,
+            actor_id=self.merchant_id,
+        )
+        self.assertIsNotNone(saved)
+        transaction = self._transaction("SUPPLEMENTARY-RULE")
+        transaction.amount = Decimal("150.00")
+        db.session.commit()
+
+        with (
+            patch(
+                "control.payment_control.score_payment",
+                return_value=self._model_result("allow", 0.10),
+            ),
+            patch("control.payment_control.request_payment") as network_call,
+        ):
+            result = process_vaulted_card_payment(
+                transaction=transaction,
+                customer_id=self.customer_id,
+                token_id=self.card.token_id,
+                payment_method=self.payment_method,
+            )
+
+        self.assertEqual(result.status, "requires_otp")
+        network_call.assert_not_called()
+        assessment = db.session.scalar(
+            db.select(FraudAssessment).where(
+                FraudAssessment.transaction_ref == transaction.transaction_ref
+            )
+        )
+        self.assertEqual(assessment.decision, "otp")
+        self.assertEqual(assessment.feature_snapshot["model_decision"], "allow")
+        self.assertEqual(
+            assessment.feature_snapshot["supplementary_rules"], ["high-amount"]
+        )
+        self.assertEqual(
+            set(card_payment_progress(transaction)["steps"]),
+            {"fraud", "authorisation", "settlement", "payment"},
+        )
+
+    def test_all_supplementary_conditions_use_strongest_action(self):
+        configuration = {
+            "high-amount": {"enabled": True, "threshold": 100, "action": "otp"},
+            "rapid-repeat": {"enabled": True, "threshold": 60, "action": "otp"},
+            "high-risk-score": {
+                "enabled": True,
+                "threshold": 5,
+                "action": "review",
+            },
+            "unusual-time": {
+                "enabled": True,
+                "startTime": "22:00",
+                "endTime": "06:00",
+                "action": "otp",
+            },
+        }
+        self.assertIsNotNone(
+            save_fraud_rule_configuration(
+                configuration,
+                actor_id=self.merchant_id,
+            )
+        )
+        evaluation = evaluate_supplementary_rules(
+            model_decision="allow",
+            amount=Decimal("150.00"),
+            risk_score=0.10,
+            transaction_time=datetime(2026, 10, 20, 23, 30),
+            seconds_since_previous_transaction=30,
+        )
+        self.assertEqual(evaluation.decision, "review")
+        self.assertEqual(
+            evaluation.triggered_rules,
+            (
+                "high-amount",
+                "rapid-repeat",
+                "high-risk-score",
+                "unusual-time",
+            ),
+        )
+
+    def test_live_progress_reads_authorisation_and_settlement_milestones(self):
+        transaction = self._transaction("LIVE-PROGRESS")
+        with patch(
+            "control.payment_control.score_payment",
+            return_value=self._model_result("allow", 0.10),
+        ):
+            _create_fraud_assessment(transaction, self.card)
+        transaction.status = "processing"
+        db.session.commit()
+
+        network_progress = CardNetworkResponse(
+            success=True,
+            message="Payment pending.",
+            decision="approved",
+            authorisation_id=4,
+            signature_valid=True,
+            bank_code="BANKA",
+            payment_status="pending",
+            settlement_status="pending",
+            settlement_ref="SET-LIVE-PROGRESS",
+        )
+        with patch(
+            "control.payment_control.check_authorisation",
+            return_value=network_progress,
+        ) as network_check:
+            progress = card_payment_progress(transaction)
+
+        self.assertEqual(progress["steps"]["fraud"], "complete")
+        self.assertEqual(progress["steps"]["authorisation"], "complete")
+        self.assertEqual(progress["steps"]["settlement"], "active")
+        self.assertEqual(progress["steps"]["payment"], "pending")
+        network_check.assert_called_once_with(transaction.transaction_ref)
+
+    def test_admin_approval_routes_flagged_payment_once(self):
+        transaction = self._transaction("REVIEW-APPROVE")
+        network_result = CardNetworkResponse(
+            success=True,
+            message="Payment settled.",
+            decision="approved",
+            authorisation_id=3,
+            signature_valid=True,
+            bank_code="BANKA",
+            payment_status="approved",
+            settlement_status="settled",
+            settlement_ref="SET-REVIEW-APPROVE",
+        )
+        with (
+            patch(
+                "control.payment_control.score_payment",
+                return_value=self._model_result("review", 0.99),
+            ),
+            patch("control.payment_control.request_payment") as network_call,
+        ):
+            flagged = process_vaulted_card_payment(
+                transaction=transaction,
+                customer_id=self.customer_id,
+                token_id=self.card.token_id,
+                payment_method=self.payment_method,
+            )
+            self.assertEqual(flagged.status, "flagged")
+            network_call.assert_not_called()
+
+            network_call.return_value = network_result
+            approved = resolve_flagged_card_payment(
+                transaction_ref=transaction.transaction_ref,
+                action="approve",
+            )
+            duplicate = resolve_flagged_card_payment(
+                transaction_ref=transaction.transaction_ref,
+                action="approve",
+            )
+
+        self.assertTrue(approved.success)
+        self.assertTrue(approved.review_resolved)
+        self.assertEqual(approved.status, "approved")
+        self.assertEqual(duplicate.status, "approved")
+        self.assertFalse(duplicate.success)
+        self.assertFalse(duplicate.review_resolved)
+        network_call.assert_called_once()
+
+    def test_admin_rejection_blocks_without_calling_network(self):
+        transaction = self._transaction("REVIEW-REJECT")
+        with (
+            patch(
+                "control.payment_control.score_payment",
+                return_value=self._model_result("review", 0.99),
+            ),
+            patch("control.payment_control.request_payment") as network_call,
+        ):
+            process_vaulted_card_payment(
+                transaction=transaction,
+                customer_id=self.customer_id,
+                token_id=self.card.token_id,
+                payment_method=self.payment_method,
+            )
+            rejected = resolve_flagged_card_payment(
+                transaction_ref=transaction.transaction_ref,
+                action="reject",
+            )
+            duplicate = resolve_flagged_card_payment(
+                transaction_ref=transaction.transaction_ref,
+                action="approve",
+            )
+
+        self.assertEqual(rejected.status, "blocked")
+        self.assertTrue(rejected.review_resolved)
+        self.assertEqual(transaction.failure_code, "fraud_review_rejected")
+        self.assertEqual(duplicate.status, "blocked")
         network_call.assert_not_called()
 
     def test_model_failure_stops_before_network(self):

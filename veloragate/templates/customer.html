@@ -48,15 +48,15 @@
 
 </div>
 <div class="metrics-grid">
-<article class="metric-card reveal-metric"><div class="metric-top"><span>Total Payments</span><span class="metric-icon"><i data-lucide="wallet-cards"></i></span></div><div class="metric-value" data-count="0">0</div><div class="metric-foot">No payment activity yet</div></article>
-<article class="metric-card reveal-metric"><div class="metric-top"><span>Successful</span><span class="metric-icon"><i data-lucide="circle-check-big"></i></span></div><div class="metric-value" data-count="0">0</div><div class="metric-foot">No successful payments yet</div></article>
-<article class="metric-card reveal-metric"><div class="metric-top"><span>Pending</span><span class="metric-icon"><i data-lucide="clock-3"></i></span></div><div class="metric-value" data-count="0">0</div><div class="metric-foot">No pending payments</div></article>
-<article class="metric-card reveal-metric"><div class="metric-top"><span>Flagged</span><span class="metric-icon"><i data-lucide="shield-alert"></i></span></div><div class="metric-value" data-count="0">0</div><div class="metric-foot">No flagged payments</div></article>
+<article class="metric-card reveal-metric"><div class="metric-top"><span>Total Payments</span><span class="metric-icon"><i data-lucide="wallet-cards"></i></span></div><div class="metric-value" data-count="{{ customer_dashboard.total_payments }}">{{ customer_dashboard.total_payments }}</div><div class="metric-foot">SGD {{ '%.2f'|format(customer_dashboard.successful_value) }} successfully paid</div></article>
+<article class="metric-card reveal-metric"><div class="metric-top"><span>Successful</span><span class="metric-icon"><i data-lucide="circle-check-big"></i></span></div><div class="metric-value" data-count="{{ customer_dashboard.successful }}">{{ customer_dashboard.successful }}</div><div class="metric-foot">{{ '%.1f'|format((customer_dashboard.successful / customer_dashboard.total_payments * 100) if customer_dashboard.total_payments else 0) }}% of all payments</div></article>
+<article class="metric-card reveal-metric"><div class="metric-top"><span>Pending</span><span class="metric-icon"><i data-lucide="clock-3"></i></span></div><div class="metric-value" data-count="{{ customer_dashboard.pending }}">{{ customer_dashboard.pending }}</div><div class="metric-foot">{{ 'Awaiting completion' if customer_dashboard.pending else 'No pending payments' }}</div></article>
+<article class="metric-card reveal-metric"><div class="metric-top"><span>Flagged</span><span class="metric-icon"><i data-lucide="shield-alert"></i></span></div><div class="metric-value" data-count="{{ customer_dashboard.flagged }}">{{ customer_dashboard.flagged }}</div><div class="metric-foot">{{ 'Identified by fraud screening' if customer_dashboard.flagged else 'No flagged payments' }}</div></article>
 </div>
 <div class="dashboard-grid">
 <article class="panel reveal-chart">
 <div class="panel-header"><div><h2>Payment Activity</h2><p>Recent customer payment volume</p></div><span class="status-badge status-info">Last 7 days</span></div>
-<div class="panel-body"><div class="chart-wrap"><canvas data-chart="line" data-label="Payments"></canvas></div></div>
+<div class="panel-body"><div class="chart-wrap"><canvas data-chart="line" data-chart-source="customer_activity" data-label="Payments"></canvas></div></div>
 </article>
 <aside class="security-panel reveal-security">
 <div class="security-mark"><i data-lucide="shield-check"></i></div>
@@ -75,6 +75,7 @@
 {% else %}<tr><td class="empty-table-cell" colspan="7">No customer payments have been completed yet.</td></tr>{% endfor %}
 </tbody></table></div>
 </article>
+<script type="application/json" data-chart-data>{{ customer_dashboard.chart_data|tojson }}</script>
 </section>
 <!-- HISTORY -->
 <section class="screen" data-screen="history" data-title="Transaction History">

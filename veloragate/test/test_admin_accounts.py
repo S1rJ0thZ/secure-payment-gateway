@@ -15,7 +15,10 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["SECRET_KEY"] = "admin-account-test-secret"
 
 from app import create_app  # noqa: E402
-from control.admin_account_control import list_admin_accounts  # noqa: E402
+from control.admin_account_control import (  # noqa: E402
+    list_admin_accounts,
+    set_admin_account_status,
+)
 from database import db  # noqa: E402
 from entity.admin import Admin  # noqa: E402
 from entity.customer import Customer  # noqa: E402
@@ -61,6 +64,7 @@ class AdminAccountTests(unittest.TestCase):
             browser_session["user_id"] = self.admin_id
             browser_session["role"] = "admin"
             browser_session["email"] = self.admin_email
+            browser_session["_csrf_token"] = "admin-account-csrf"
         return client
 
     def test_query_lists_only_activated_accounts_and_supports_filters(self):
@@ -89,6 +93,53 @@ class AdminAccountTests(unittest.TestCase):
         self.assertIn("Casey Active", filtered)
         self.assertNotIn("Suspended Store", filtered)
         self.assertIn('value="Casey"', filtered)
+
+    def test_status_control_suspends_and_reactivates_an_account(self):
+        suspended = set_admin_account_status(
+            user_id=self.customer_id,
+            status="suspended",
+            actor_id=self.admin_id,
+        )
+        self.assertTrue(suspended.success)
+        self.assertTrue(suspended.changed)
+        self.assertEqual(db.session.get(User, self.customer_id).account_status, "suspended")
+
+        reactivated = set_admin_account_status(
+            user_id=self.customer_id,
+            status="active",
+            actor_id=self.admin_id,
+        )
+        self.assertTrue(reactivated.success)
+        self.assertEqual(db.session.get(User, self.customer_id).account_status, "active")
+
+    def test_current_administrator_cannot_suspend_themselves(self):
+        result = set_admin_account_status(
+            user_id=self.admin_id,
+            status="suspended",
+            actor_id=self.admin_id,
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(db.session.get(User, self.admin_id).account_status, "active")
+
+    def test_account_status_action_persists_and_requires_csrf(self):
+        client = self._client()
+        response = client.post(
+            f"/admin/accounts/{self.customer_id}/status",
+            data={"_csrf_token": "admin-account-csrf", "status": "suspended"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(db.session.get(User, self.customer_id).account_status, "suspended")
+
+        missing_csrf = client.post(
+            f"/admin/accounts/{self.customer_id}/status",
+            data={"status": "active"},
+        )
+        self.assertEqual(missing_csrf.status_code, 400)
+        self.assertEqual(db.session.get(User, self.customer_id).account_status, "suspended")
+
+        html = client.get("/admin?screen=accounts").get_data(as_text=True)
+        self.assertIn("Reactivate", html)
+        self.assertIn(f'/admin/accounts/{self.customer_id}/status', html)
 
     def test_services_page_lists_only_the_vetted_banks(self):
         html = self._client().get("/admin?screen=services").get_data(as_text=True)

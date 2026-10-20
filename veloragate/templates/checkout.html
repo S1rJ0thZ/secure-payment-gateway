@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Secure checkout — VeloraGate</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/payment-progress.css') }}">
   <style>
     :root { color-scheme: light; font-family: Inter, Arial, sans-serif; color: #172033; background: #f3f6fb; }
     * { box-sizing: border-box; } body { margin: 0; padding: 32px 16px; }
@@ -50,7 +51,7 @@
     <h2>Pay with</h2>
     {% if vault_cards %}
       <p class="muted">Your saved payment methods are shown with masked card details only.</p>
-      <form method="post" action="{{ url_for('payment.confirm_payment_intent', transaction_ref=transaction.transaction_ref) }}">
+      <form method="post" action="{{ url_for('payment.confirm_payment_intent', transaction_ref=transaction.transaction_ref) }}" data-payment-form data-progress-url="{{ url_for('payment.payment_progress', transaction_ref=transaction.transaction_ref) }}" data-start-stage="fraud">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <div class="cards">
           {% for card in vault_cards %}
@@ -63,6 +64,15 @@
         </div>
         <button class="button full" type="submit">Pay {{ transaction.currency }} {{ '%.2f'|format(transaction.amount) }}</button>
       </form>
+      <section class="payment-progress" data-payment-progress hidden aria-live="polite" aria-labelledby="payment-progress-title">
+        <div class="payment-progress-heading"><span class="payment-progress-pulse" aria-hidden="true"></span><div><h2 id="payment-progress-title">Processing your payment</h2><p data-progress-message>Running fraud assessment.</p></div></div>
+        <ol class="payment-progress-steps">
+          <li data-progress-step="fraud"><span class="payment-progress-marker" data-progress-marker>1</span><span><strong>Fraud assessment</strong><small>Checking transaction risk securely</small></span></li>
+          <li data-progress-step="authorisation"><span class="payment-progress-marker" data-progress-marker>2</span><span><strong>Card authorisation</strong><small>Requesting approval from your issuer</small></span></li>
+          <li data-progress-step="settlement"><span class="payment-progress-marker" data-progress-marker>3</span><span><strong>Settlement</strong><small>Transferring funds to the merchant</small></span></li>
+          <li data-progress-step="payment"><span class="payment-progress-marker" data-progress-marker>4</span><span><strong>Payment complete</strong><small>Confirming the final payment outcome</small></span></li>
+        </ol>
+      </section>
     {% else %}
       <section class="empty">
         <strong>No saved payment methods</strong>
@@ -73,5 +83,6 @@
 
     <p class="security">VeloraGate resolves the selected token on the server, verifies it belongs to your account, and sends the card number only to the simulated issuer for this demonstration. Security codes are never stored.</p>
   </main>
+  <script src="{{ url_for('static', filename='js/payment-progress.js') }}"></script>
 </body>
 </html>

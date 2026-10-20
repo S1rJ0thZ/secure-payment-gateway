@@ -16,6 +16,7 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["SECRET_KEY"] = "merchant-transaction-test-secret"
 
 from app import create_app  # noqa: E402
+from control.merchant_dashboard_control import load_merchant_dashboard  # noqa: E402
 from control.merchant_transaction_control import list_merchant_transactions  # noqa: E402
 from database import db  # noqa: E402
 from entity.customer import Customer  # noqa: E402
@@ -113,6 +114,23 @@ class MerchantTransactionTests(unittest.TestCase):
             rows[0].created_at + timedelta(hours=8),
         )
 
+    def test_dashboard_and_statistics_are_database_backed(self):
+        dashboard = load_merchant_dashboard(self.merchant_id)
+        self.assertEqual(dashboard.total_transactions, 2)
+        self.assertEqual(dashboard.payment_value, Decimal("10.00"))
+        self.assertEqual(dashboard.successful, 1)
+        self.assertEqual(dashboard.in_progress, 1)
+        self.assertEqual(dashboard.success_rate, 50.0)
+        self.assertEqual(sum(dashboard.daily_counts), 2)
+
+        empty_range = load_merchant_dashboard(
+            self.merchant_id,
+            date_range="01 Jan 2000 to 02 Jan 2000",
+        )
+        self.assertEqual(empty_range.total_transactions, 0)
+        self.assertEqual(empty_range.payment_value, Decimal("0"))
+        self.assertEqual(empty_range.range_label, "Selected range")
+
     def test_transactions_page_renders_real_rows_and_filters(self):
         response = self._client().get("/merchant?screen=transactions")
         html = response.get_data(as_text=True)
@@ -123,12 +141,18 @@ class MerchantTransactionTests(unittest.TestCase):
         self.assertIn("BANKA:10", html)
         self.assertIn("SGT", html)
         self.assertNotIn("TXN-OTHER-MERCHANT", html)
+        self.assertIn('data-chart-source="merchant_dashboard_value"', html)
+        self.assertIn('data-chart-source="merchant_statistics_volume"', html)
+        self.assertIn('SGD 10.00', html)
+        self.assertIn('name="statistics_date_range"', html)
 
         filtered = self._client().get(
             "/merchant?screen=transactions&transaction_status=approved"
         ).get_data(as_text=True)
         self.assertIn("TXN-OLDER-MERCHANT", filtered)
-        self.assertNotIn("TXN-LATEST-MERCHANT", filtered)
+        # The dashboard's recent table remains unfiltered while the dedicated
+        # transaction table applies the selected status.
+        self.assertEqual(filtered.count("TXN-LATEST-MERCHANT"), 2)
 
 
 if __name__ == "__main__":

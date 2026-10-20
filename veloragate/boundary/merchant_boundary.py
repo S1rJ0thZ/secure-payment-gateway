@@ -20,6 +20,7 @@ from control.merchant_category_control import (
     MERCHANT_BUSINESS_TYPE_VALUES,
     MERCHANT_BUSINESS_TYPES,
 )
+from control.merchant_dashboard_control import load_merchant_dashboard
 from control.merchant_transaction_control import (
     TRANSACTION_STATUSES,
     list_merchant_transactions,
@@ -100,6 +101,21 @@ def _render_portal(*, screen: str | None = None, revealed_credential=None):
         search=transaction_search,
         status=transaction_status,
     )
+    recent_merchant_transactions = (
+        merchant_transactions[:5]
+        if not transaction_search and not transaction_status
+        else list_merchant_transactions(user.user_id, limit=5)
+    )
+    statistics_date_range = request.args.get("statistics_date_range", "").strip()[:64]
+    merchant_dashboard = load_merchant_dashboard(user.user_id)
+    merchant_statistics = load_merchant_dashboard(
+        user.user_id,
+        date_range=statistics_date_range,
+    )
+    merchant_chart_data = {
+        **merchant_dashboard.chart_data("merchant_dashboard"),
+        **merchant_statistics.chart_data("merchant_statistics"),
+    }
 
     response = make_response(
         render_template(
@@ -125,6 +141,11 @@ def _render_portal(*, screen: str | None = None, revealed_credential=None):
             merchant_business_type_labels=MERCHANT_BUSINESS_TYPE_LABELS,
             has_verified_settlement_account=has_verified_settlement_account,
             merchant_transactions=merchant_transactions,
+            recent_merchant_transactions=recent_merchant_transactions,
+            merchant_dashboard=merchant_dashboard,
+            merchant_statistics=merchant_statistics,
+            merchant_chart_data=merchant_chart_data,
+            statistics_date_range=statistics_date_range,
             transaction_statuses=TRANSACTION_STATUSES,
             transaction_search=transaction_search,
             transaction_status=transaction_status,

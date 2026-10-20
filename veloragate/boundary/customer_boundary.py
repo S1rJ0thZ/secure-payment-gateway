@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from boundary.login_boundary import begin_email_verification, role_required
 from boundary.security import client_ip_address
 from control.account_control import change_password, update_customer_profile
+from control.customer_dashboard_control import load_customer_dashboard
 from control.customer_transaction_control import list_customer_transactions
 from control.merchant_transaction_control import TRANSACTION_STATUSES
 from control.payment_control import (
@@ -120,6 +121,7 @@ def portal():
         customer_id=f"CUS-{user.user_id:06d}",
         created_date=user.created_at.strftime("%d %b %Y") if user.created_at else "—",
         initial_screen=initial_screen,
+        customer_dashboard=load_customer_dashboard(user.user_id),
         customer_transactions=customer_transactions,
         recent_customer_transactions=recent_customer_transactions,
         transaction_statuses=TRANSACTION_STATUSES,
