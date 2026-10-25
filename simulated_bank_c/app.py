@@ -61,7 +61,7 @@ app = create_app()
 if __name__ == "__main__":
     port = int(os.getenv("BANK_PORT", "5003"))
     app.run(
-        host="127.0.0.1",
+        host="0.0.0.0",
         port=port,
         ssl_context=_tls_context(),
         debug=_env_flag("FLASK_DEBUG"),

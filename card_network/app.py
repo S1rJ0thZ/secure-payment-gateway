@@ -162,7 +162,7 @@ def create_app(config=None):
 if __name__ == "__main__":
     application = create_app()
     application.run(
-        host="127.0.0.1",
+        host="0.0.0.0",
         port=int(os.getenv("CARD_NETWORK_PORT", "5004")),
         ssl_context=_tls_context(),
         debug=False,

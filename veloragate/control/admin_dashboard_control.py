@@ -129,9 +129,9 @@ def _fraud_model_health() -> tuple[
             for row in csv.DictReader(metrics_file):
                 if str(row.get("Model", "")).casefold() != model_name.casefold():
                     continue
-                precision = float(row["Fraud Precision"])
-                recall = float(row["Fraud Recall"])
-                f1 = float(row["Fraud F1"])
+                precision = float(row["Challenge Precision"])
+                recall = float(row["Challenge Recall"])
+                f1 = float(row["Challenge F1"])
                 break
         return (
             "Ready",

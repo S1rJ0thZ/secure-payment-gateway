@@ -341,7 +341,7 @@ def payment_return(transaction_ref):
 if __name__ == "__main__":
     port = int(os.getenv("MERCHANT_PORT", "8000"))
     app.run(
-        host="127.0.0.1",
+        host="0.0.0.0",
         port=port,
         ssl_context=tls_context(),
         debug=env_flag("FLASK_DEBUG"),
