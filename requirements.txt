@@ -1,11 +1,34 @@
-Flask>=3.0,<4.0
+# Shared dependencies for all six services, maintenance scripts and ML training.
+# Python 3.11+; validated on standard 64-bit CPython 3.14 on Windows.
+# Install with the same interpreter used to run the applications:
+#   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# Web applications and directly imported framework utilities.
+Flask>=3.1,<4.0
 Flask-SQLAlchemy>=3.1,<4.0
-PyMySQL>=1.1,<2.0
+SQLAlchemy>=2.0,<2.1
+Werkzeug>=3.1,<4.0
+PyMySQL[rsa]>=1.1,<2.0
 python-dotenv>=1.0,<2.0
-bcrypt>=4.0.0,<6.0.0
 requests>=2.32,<3.0
-cryptography>=42.0,<46.0
+
+# Password hashing, encrypted vaults, MySQL authentication and local TLS tooling.
+bcrypt>=4.0,<6.0
+cryptography>=50.0.2,<51.0
+
+# zoneinfo needs an IANA database on Windows (also useful on minimal Linux hosts).
+tzdata>=2025.2
+
+# Fraud inference, initial training and nightly retraining.
+# NumPy/pandas minimums include Python 3.14 wheels; retain pandas 2.x behaviour.
+numpy>=2.3.3,<3.0
+pandas>=2.3.3,<3.0
 joblib>=1.4,<2.0
-pandas>=2.2,<3.0
+# Keep model-library versions stable: existing joblib bundles are version-sensitive.
 scikit-learn==1.7.2
 xgboost==3.2.0
+# Explicit engine used by fraud_detection.py to export transaction decisions.
+openpyxl>=3.1.5,<4.0
+
+# Standalone HSM interface; actual HSM use also requires a vendor PKCS#11 library.
+PyKCS11>=1.5.20,<2.0

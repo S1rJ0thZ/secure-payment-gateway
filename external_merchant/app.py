@@ -30,7 +30,9 @@ PRODUCTS = [
     {"id": 4, "name": "Mock USB-C Hub", "price": Decimal("18.90")},
     {"id": 5, "name": "Fraud Screening Demo Item", "price": Decimal("1000.00")},
 ]
-PRODUCTS_BY_ID = {product["id"]: product for product in PRODUCTS}
+PRODUCTS_BY_ID = {product["id"]: product for product in PRODUCTS}       # Assign the product id as the key
+
+
 
 
 def env_flag(name, default=False):

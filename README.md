@@ -4,13 +4,44 @@ VeloraGate is a Flask application with separate customer, merchant and administr
 
 ## Run
 
+Use standard **64-bit Python 3.14** for the Windows setup below. The code requires
+Python 3.11 or newer (`datetime.UTC` is used); other Python versions have not been
+validated with this dependency update.
+XGBoost also needs the Microsoft Visual C++ Redistributable on Windows; see its
+[installation guide](https://xgboost.readthedocs.io/en/stable/install.html).
+
 From the FYP repository root, create the shared virtual environment and install
-the dependencies for all services:
+the dependencies for all six services, maintenance scripts and fraud-model
+training/export:
 
 ```powershell
 python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r .\requirements.txt
+.\.venv\Scripts\python.exe -m pip check
 ```
+
+Use `.\.venv\Scripts\python.exe` both to install packages and to run scripts, and
+select that interpreter in your IDE. If your existing environment is named `venv`,
+substitute `venv` for `.venv` in these commands. This avoids installing a package
+into a different Python environment from the one running the application.
+
+`requirements.txt` declares directly used packages, including SQLAlchemy,
+Werkzeug and NumPy, plus `tzdata` for Singapore timezone conversion on Windows
+and `openpyxl` for the training script's Excel export. Pip installs their
+transitive dependencies automatically. The scikit-learn and XGBoost versions
+remain pinned for saved-model compatibility; upgrade those only alongside model
+validation or retraining. See the [scikit-learn persistence guidance](https://scikit-learn.org/stable/model_persistence.html)
+and [Python timezone documentation](https://docs.python.org/3/library/zoneinfo.html#data-sources).
+
+PyKCS11 covers the standalone `veloragate/control/hsm_interface.py` module; none
+of the six services currently imports it. Using an HSM also requires its vendor
+PKCS#11 DLL/shared library, token and PIN. That module currently imports
+`xxlimited`, a CPython example extension that is absent from some Python builds;
+this is a separate code issue, not a missing pip package.
+
+The application's existing Python tests use the standard-library `unittest`
+runner or standalone scripts.
 
 Copy `veloragate/.env.example` to `veloragate/.env`, configure the database and
 service credentials, and run `tools (internal)/schema_payments.sql` once in the Aiven Query

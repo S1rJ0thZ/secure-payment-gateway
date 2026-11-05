@@ -33,6 +33,7 @@ class OTP(db.Model):
         # Temporarily not a ForeignKey because the transactions table has not
         # been implemented yet. Restore db.ForeignKey("transactions.tx_ref")
         # when that table and its SQLAlchemy entity exist.
+        db.ForeignKey("transactions.transaction_ref"),
         nullable=True,
         )
 
