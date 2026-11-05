@@ -3,6 +3,7 @@ __pycache__/
 .env
 .venv/
 venv/
+.venv-python315-backup/
 instance/
 .DS_Store
 *.key
