@@ -13,6 +13,7 @@ from boundary.login_boundary import login_blueprint
 from boundary.merchant_boundary import merchant_blueprint
 from boundary.payment_boundary import payment_blueprint
 from boundary.security import csrf_token, validate_csrf
+from control.login_rate_limit_control import LoginRateLimiter
 from database import init_database
 
 
@@ -22,6 +23,15 @@ def _env_flag(name: str, default: bool = False) -> bool:
     if value is None:
         return default
     return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _positive_env_int(name: str, default: int) -> int:
+    """Read a positive integer setting, falling back to a safe default."""
+    try:
+        value = int(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+    return value if value > 0 else default
 
 
 def _tls_context() -> tuple[str, str]:
@@ -49,6 +59,17 @@ def create_app() -> Flask:
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     app.config["SESSION_COOKIE_SECURE"] = _env_flag("SESSION_COOKIE_SECURE")
     app.config["SESSION_REFRESH_EACH_REQUEST"] = False
+    app.config["LOGIN_RATE_LIMIT_ATTEMPTS"] = _positive_env_int(
+        "LOGIN_RATE_LIMIT_ATTEMPTS", 5
+    )
+    app.config["LOGIN_RATE_LIMIT_WINDOW_SECONDS"] = _positive_env_int(
+        "LOGIN_RATE_LIMIT_WINDOW_SECONDS", 300
+    )
+
+    app.extensions["login_rate_limiter"] = LoginRateLimiter(
+        max_attempts=app.config["LOGIN_RATE_LIMIT_ATTEMPTS"],
+        window_seconds=app.config["LOGIN_RATE_LIMIT_WINDOW_SECONDS"],
+    )
 
     init_database(app)
 

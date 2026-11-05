@@ -4,7 +4,9 @@ from urllib.parse import urlparse
 from flask import (
     Blueprint,
     abort,
+    current_app,
     flash,
+    make_response,
     redirect,
     render_template,
     request,
@@ -46,6 +48,31 @@ def _checkout_next_path(candidate: str | None) -> str | None:
     if next_path and next_path.startswith("/checkout/"):
         return next_path
     return None
+
+
+def _login_rate_limit_identifiers(email: str, ip_address: str | None) -> tuple[str, ...]:
+    """Build non-secret keys for one client's login attempt."""
+    client_key = f"ip:{ip_address or 'unknown'}"
+    normalized_email = email.strip().lower()
+    if not normalized_email:
+        return (client_key,)
+    return client_key, f"ip-account:{ip_address or 'unknown'}:{normalized_email}"
+
+
+def _rate_limited_login_response(
+    *, next_path: str | None, checkout_context: bool, retry_after: int
+):
+    flash(
+        "Too many failed login attempts. Please wait before trying again.",
+        "error",
+    )
+    template = "checkout_login.html" if checkout_context else "login.html"
+    response = make_response(
+        render_template(template, next_path=next_path),
+        429,
+    )
+    response.headers["Retry-After"] = str(retry_after)
+    return response
 
 
 def begin_email_verification(user: User):
@@ -146,13 +173,26 @@ def login():
             "login.html", next_path=next_path
         )
 
+    email = request.form.get("email", "")
+    ip_address = client_ip_address()
+    identifiers = _login_rate_limit_identifiers(email, ip_address)
+    limiter = current_app.extensions["login_rate_limiter"]
+    retry_after = limiter.retry_after(identifiers)
+    if retry_after is not None:
+        return _rate_limited_login_response(
+            next_path=next_path,
+            checkout_context=checkout_context,
+            retry_after=retry_after,
+        )
+
     result = authenticate_user(
-        email=request.form.get("email", ""),
+        email=email,
         password=request.form.get("password", ""),
-        ip_address=client_ip_address(),
+        ip_address=ip_address,
     )
 
     if not result.success:
+        limiter.record_failure(identifiers)
         if result.user is not None and result.user.account_status == "inactive":
             return begin_email_verification(result.user)
         flash(result.message, "error")
@@ -165,6 +205,7 @@ def login():
         return redirect(url_for("auth.login"))
 
     user = result.user
+    limiter.clear(identifiers)
     if checkout_context and user.role != "customer":
         flash("Sign in with a customer account to continue payment.", "error")
         return redirect(url_for(
