@@ -331,6 +331,11 @@ def checkout(transaction_ref: str):
 @payment_blueprint.post("/api/v1/payment-intents/<transaction_ref>/confirm")
 @role_required("customer")
 def confirm_payment_intent(transaction_ref: str):
+    '''
+    Process payment:
+        - Retrieve and validate the selected card
+        - Start processing payment (Approval & Settlement)
+    '''
     # Get transaction record and check that:
     #   * Transaction exists
     #   * Transaction is still pending

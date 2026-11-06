@@ -3,6 +3,7 @@ __pycache__/
 .env
 .venv/
 venv/
+.venv-python315-backup/
 instance/
 .DS_Store
 *.key
@@ -11,3 +12,7 @@ simulated_bank/env.txt
 machine_learning/data/fraudTest.csv
 machine_learning/data/fraudTrain.csv
 machine_learning/results/fraud_transaction_decisions.xlsx
+testing_workspace/
+outputs/
+.test-report-draft-20261106/
+.vscode/
