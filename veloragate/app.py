@@ -4,6 +4,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from flask import Flask
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from boundary.admin_boundary import admin_blueprint
 from boundary.customer_boundary import customer_blueprint
@@ -52,12 +53,24 @@ def _tls_context() -> tuple[str, str]:
 def create_app() -> Flask:
     """Create and assemble the complete VeloraGate Flask application."""
     app = Flask(__name__)
+    if _env_flag("RENDER"):
+        # Render terminates HTTPS at its proxy. Trust exactly one proxy hop so
+        # Flask generates public HTTPS checkout URLs instead of internal HTTP
+        # URLs. Local/Tailscale runs do not enable this middleware.
+        app.wsgi_app = ProxyFix(
+            app.wsgi_app,
+            x_for=1,
+            x_proto=1,
+            x_host=1,
+        )
     app.config["SECRET_KEY"] = os.getenv("SECRET_KEY") or secrets.token_hex(32)
     app.config["SESSION_COOKIE_NAME"] = "veloragate_session"
     app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-    app.config["SESSION_COOKIE_SECURE"] = _env_flag("SESSION_COOKIE_SECURE")
+    app.config["SESSION_COOKIE_SECURE"] = _env_flag(
+        "SESSION_COOKIE_SECURE", _env_flag("RENDER")
+    )
     app.config["SESSION_REFRESH_EACH_REQUEST"] = False
     app.config["LOGIN_RATE_LIMIT_ATTEMPTS"] = _positive_env_int(
         "LOGIN_RATE_LIMIT_ATTEMPTS", 5

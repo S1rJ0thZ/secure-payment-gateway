@@ -17,9 +17,11 @@ import requests
 
 
 def tls_verify_for(url: str) -> bool | str:
-    """Use the local FYP Root CA for HTTPS and normal defaults for HTTP tests."""
-    if urlparse(url).scheme.lower() != "https":
+    """Select the local FYP CA or the system trust store for HTTPS."""
+    parsed = urlparse(url)
+    if parsed.scheme.lower() != "https":
         return True
+
     default_ca = (
         Path(__file__).resolve().parents[2]
         / "certificates"
@@ -27,7 +29,14 @@ def tls_verify_for(url: str) -> bool | str:
         / "ca"
         / "fyp-root-ca.crt"
     )
-    ca_file = Path(os.getenv("TLS_CA_CERT_FILE", default_ca))
+    configured_ca = os.getenv("TLS_CA_CERT_FILE")
+    if configured_ca:
+        ca_file = Path(configured_ca)
+    elif parsed.hostname and parsed.hostname.endswith(".test"):
+        ca_file = default_ca
+    else:
+        return True
+
     if not ca_file.is_file():
         raise RuntimeError(f"The TLS Root CA certificate was not found: {ca_file}")
     return str(ca_file)

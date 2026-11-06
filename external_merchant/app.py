@@ -9,13 +9,31 @@ from urllib.parse import urlparse
 import requests
 from dotenv import load_dotenv
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 
 load_dotenv(Path(__file__).with_name(".env"))
 
 app = Flask(__name__)
+if os.getenv("RENDER", "").strip().lower() in {"1", "true", "yes", "on"}:
+    # Render terminates HTTPS at its proxy. Local/Tailscale runs continue to
+    # use their directly served HTTPS connection without trusting proxy headers.
+    app.wsgi_app = ProxyFix(
+        app.wsgi_app,
+        x_for=1,
+        x_proto=1,
+        x_host=1,
+    )
 app.config["SECRET_KEY"] = os.getenv("MERCHANT_SECRET_KEY") or secrets.token_hex(32)
 app.config["SESSION_COOKIE_NAME"] = "external_merchant_session"
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = (
+    os.getenv("SESSION_COOKIE_SECURE", os.getenv("RENDER", "false"))
+    .strip()
+    .lower()
+    in {"1", "true", "yes", "on"}
+)
 
 PAYMENT_GATEWAY_URL = os.getenv(
     "PAYMENT_GATEWAY_URL", "https://veloragate.test:5000/api/v1/payment-intents"
@@ -56,9 +74,11 @@ def tls_context() -> tuple[str, str]:
 
 
 def tls_verify_for(url: str) -> bool | str:
-    """Use the local FYP Root CA when calling an HTTPS service."""
-    if urlparse(url).scheme.lower() != "https":
+    """Select the local FYP CA or the system trust store for HTTPS."""
+    parsed = urlparse(url)
+    if parsed.scheme.lower() != "https":
         return True
+
     default_ca = (
         Path(__file__).resolve().parents[1]
         / "certificates"
@@ -66,7 +86,16 @@ def tls_verify_for(url: str) -> bool | str:
         / "ca"
         / "fyp-root-ca.crt"
     )
-    ca_file = Path(os.getenv("TLS_CA_CERT_FILE", default_ca))
+    configured_ca = os.getenv("TLS_CA_CERT_FILE")
+    if configured_ca:
+        ca_file = Path(configured_ca)
+    elif parsed.hostname and parsed.hostname.endswith(".test"):
+        ca_file = default_ca
+    else:
+        # Public hosts such as *.onrender.com use publicly trusted
+        # certificates, which Requests verifies with its normal CA bundle.
+        return True
+
     if not ca_file.is_file():
         raise RuntimeError(f"The TLS Root CA certificate was not found: {ca_file}")
     return str(ca_file)
