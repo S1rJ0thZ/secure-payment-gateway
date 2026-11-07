@@ -15,6 +15,7 @@ from control.admin_report_control import (
     REPORT_TYPES,
     list_report_merchants,
     load_admin_report,
+    normalize_report_type,
 )
 from control.admin_service_control import APPROVED_BANKS
 from control.admin_transaction_control import (
@@ -84,7 +85,9 @@ def portal():
     transaction_min_amount = request.args.get("transaction_min_amount", "").strip()
     transaction_max_amount = request.args.get("transaction_max_amount", "").strip()
     report_generated = request.args.get("generate_report") == "1"
-    report_type = request.args.get("report_type", "operational").strip().lower()
+    report_type = normalize_report_type(
+        request.args.get("report_type", "transactional").strip().lower()
+    )
     report_date_range = request.args.get("report_date_range", "").strip()[:64]
     report_merchant = request.args.get("report_merchant", "").strip()[:20]
     report_bank = request.args.get("report_bank", "").strip().upper()[:20]

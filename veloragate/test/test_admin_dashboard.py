@@ -116,7 +116,26 @@ class AdminDashboardTests(unittest.TestCase):
         self.assertNotIn("Demo metrics", html)
 
     def test_report_uses_filtered_database_values(self):
-        report = load_admin_report(report_type="operational")
+        approved = db.session.get(Transaction, "DASH-APPROVED")
+        now = datetime.now(UTC).replace(tzinfo=None)
+        db.session.add(
+            Transaction(
+                transaction_ref="DASH-OUTSIDE-REPORT-WINDOW",
+                merchant_id=approved.merchant_id,
+                order_reference="ORDER-OUTSIDE-30-DAYS",
+                amount=Decimal("500.00"),
+                currency="SGD",
+                transaction_type="payment",
+                status="approved",
+                idempotency_key="dashboard-outside-report-window",
+                checkout_expires_at=now,
+                settlement_status="settled",
+                created_at=now - timedelta(days=31),
+            )
+        )
+        db.session.commit()
+
+        report = load_admin_report(report_type="transactional")
         self.assertEqual(report.total_volume, 2)
         self.assertEqual(report.total_value, Decimal("25.50"))
         self.assertEqual(report.successful, 1)
@@ -124,25 +143,76 @@ class AdminDashboardTests(unittest.TestCase):
         self.assertEqual(report.flagged, 0)
         self.assertEqual(report.success_rate, 50.0)
         self.assertEqual(report.failure_rate, 50.0)
-        self.assertEqual(sum(report.daily_values), 2)
+        self.assertEqual(report.range_label, "Last 30 days")
+        self.assertEqual(len(report.daily_labels), 30)
+        self.assertEqual(sum(report.daily_values), 25.5)
+        self.assertEqual(
+            [metric.label for metric in report.metrics],
+            [
+                "Approved Value",
+                "Transaction Volume",
+                "Approved Payments",
+                "Average Approved Value",
+            ],
+        )
 
         successful = load_admin_report(status_filter="successful")
         self.assertEqual(successful.total_volume, 1)
         self.assertEqual(successful.outcome_values, (1, 0, 0, 0))
 
+        success_report = load_admin_report(report_type="success")
+        self.assertEqual(success_report.primary_chart_title, "Payment Success Rate by Day")
+        self.assertEqual(success_report.secondary_chart_title, "Success vs Failure")
+        self.assertEqual(
+            [metric.label for metric in success_report.metrics],
+            ["Successful Payments", "Failed Payments", "Success Rate", "Failure Rate"],
+        )
+
+        fraud_report = load_admin_report(report_type="fraud")
+        self.assertEqual(fraud_report.primary_chart_title, "Fraud-Affected Payments by Day")
+        self.assertEqual(fraud_report.secondary_chart_title, "Fraud Disposition")
+        self.assertEqual(fraud_report.secondary_chart_values, (0, 1, 1))
+        self.assertEqual(
+            [metric.display for metric in fraud_report.metrics],
+            ["0", "1", "50.0%", "SGD 80.00"],
+        )
+
     def test_generate_report_renders_metrics_and_charts(self):
         response = self._client().get(
-            "/admin?screen=reports&generate_report=1&report_type=financial"
+            "/admin?screen=reports&generate_report=1&report_type=transactional"
         )
         html = response.get_data(as_text=True)
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Financial Report", html)
+        self.assertIn("Transactional &amp; Financial Report", html)
         self.assertIn("Dashboard Store", html)
         self.assertIn('data-count="25.50"', html)
+        self.assertIn("Average Approved Value", html)
+        self.assertIn("Defaults to last 30 days", html)
+        self.assertNotIn("Operational Report", html)
+        self.assertNotIn('option value="financial"', html)
+        self.assertNotIn('option value="volume"', html)
         self.assertIn('data-chart-source="admin_report_primary"', html)
-        self.assertIn('data-chart-source="admin_report_outcomes"', html)
+        self.assertIn('data-chart-source="admin_report_secondary"', html)
+        self.assertIn('data-chart="bar"', html)
         self.assertIn('"admin_report_primary"', html)
         self.assertNotIn("Report generation requires backend transaction data", html)
+
+        success_html = self._client().get(
+            "/admin?screen=reports&generate_report=1&report_type=success"
+        ).get_data(as_text=True)
+        self.assertIn("Successful Payments", success_html)
+        self.assertIn("Failed Payments", success_html)
+        self.assertIn("Success vs Failure", success_html)
+        self.assertNotIn("Average Approved Value", success_html)
+
+        fraud_html = self._client().get(
+            "/admin?screen=reports&generate_report=1&report_type=fraud"
+        ).get_data(as_text=True)
+        self.assertIn("Flagged for Review", fraud_html)
+        self.assertIn("Blocked Payments", fraud_html)
+        self.assertIn("Fraud-Affected Rate", fraud_html)
+        self.assertIn("At-Risk Value", fraud_html)
+        self.assertIn("Fraud Disposition", fraud_html)
 
     def test_admin_can_save_live_supplementary_fraud_rules(self):
         client = self._client()
