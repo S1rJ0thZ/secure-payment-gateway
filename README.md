@@ -64,7 +64,7 @@ Press `Ctrl+C` in that terminal to stop every service.
 Open https://veloragate.test:5000 after completing the local TLS setup in
 `certificates/README.md`.
 
-`FLASK_DEBUG` is disabled by default. Enable it only for local development. When the app is served over HTTPS, set `SESSION_COOKIE_SECURE=true`. For Aiven MySQL deployments, set `AIVEN_DB_SSL_CA` to the downloaded Aiven CA certificate path so the database certificate and hostname are verified.
+`FLASK_DEBUG` is disabled by default. Enable it only for local development. When the app is served over HTTPS, set `SESSION_COOKIE_SECURE=true`. Authenticated browser sessions use a 30-minute idle timeout by default (`SESSION_IDLE_TIMEOUT_SECONDS=1800`). Remember me only keeps the cookie after the browser closes; it does not bypass the idle timeout, and the existing 30-day session lifetime remains an absolute maximum. For Aiven MySQL deployments, set `AIVEN_DB_SSL_CA` to the downloaded Aiven CA certificate path so the database certificate and hostname are verified.
 
 For a local smoke-test configuration you can set:
 

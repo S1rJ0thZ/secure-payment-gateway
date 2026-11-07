@@ -100,6 +100,8 @@ class MerchantTransactionTests(unittest.TestCase):
             browser_session["user_id"] = self.merchant_id
             browser_session["role"] = "merchant"
             browser_session["email"] = self.email
+            browser_session["_authenticated_at"] = datetime.now(UTC).timestamp()
+            browser_session["_last_activity_at"] = datetime.now(UTC).timestamp()
         return client
 
     def test_query_is_newest_first_and_isolated_to_merchant(self):
@@ -115,13 +117,35 @@ class MerchantTransactionTests(unittest.TestCase):
         )
 
     def test_dashboard_and_statistics_are_database_backed(self):
-        dashboard = load_merchant_dashboard(self.merchant_id)
+        reference_now = datetime.now(UTC)
+        db.session.add(
+            Transaction(
+                transaction_ref="TXN-OUTSIDE-DEFAULT-RANGE",
+                merchant_id=self.merchant_id,
+                order_reference="ORDER-TEN-DAYS-OLD",
+                amount=Decimal("100.00"),
+                currency="SGD",
+                transaction_type="payment",
+                status="approved",
+                idempotency_key="idem-outside-default-range-0001",
+                checkout_expires_at=reference_now.replace(tzinfo=None),
+                settlement_status="settled",
+                created_at=(reference_now - timedelta(days=10)).replace(tzinfo=None),
+            )
+        )
+        db.session.commit()
+
+        dashboard = load_merchant_dashboard(
+            self.merchant_id,
+            now=reference_now,
+        )
         self.assertEqual(dashboard.total_transactions, 2)
         self.assertEqual(dashboard.payment_value, Decimal("10.00"))
         self.assertEqual(dashboard.successful, 1)
         self.assertEqual(dashboard.in_progress, 1)
         self.assertEqual(dashboard.success_rate, 50.0)
         self.assertEqual(sum(dashboard.daily_counts), 2)
+        self.assertEqual(sum(dashboard.daily_values), 10.0)
 
         empty_range = load_merchant_dashboard(
             self.merchant_id,

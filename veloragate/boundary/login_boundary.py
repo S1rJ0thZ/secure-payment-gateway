@@ -14,7 +14,12 @@ from flask import (
     url_for,
 )
 
-from boundary.security import client_ip_address
+from boundary.security import (
+    client_ip_address,
+    establish_authenticated_session,
+    refresh_authenticated_session,
+    session_timeout_message,
+)
 from control.audit_log_control import record_audit_log
 from control.login_control import authenticate_user
 from control.otp_control import create_otp
@@ -106,6 +111,11 @@ def role_required(required_role: str):
                 flash("Please log in to access that portal.", "info")
                 return redirect(url_for("auth.login"))
 
+            timeout_reason = refresh_authenticated_session()
+            if timeout_reason is not None:
+                flash(session_timeout_message(timeout_reason), "info")
+                return redirect(url_for("auth.login"))
+
             user = db.session.get(User, user_id)
             if user is None:
                 session.clear()
@@ -147,6 +157,10 @@ def login():
         == "checkout"
         and _checkout_next_path(requested_next) is not None
     )
+
+    timeout_reason = refresh_authenticated_session()
+    if timeout_reason is not None:
+        flash(session_timeout_message(timeout_reason), "info")
 
     if request.method == "GET":
         if not checkout_context and (
@@ -213,11 +227,12 @@ def login():
         ))
     endpoint = ROLE_ENDPOINTS[user.role]
 
-    session.clear()
-    session["user_id"] = user.user_id
-    session["email"] = user.email
-    session["role"] = user.role
-    session.permanent = request.form.get("remember") == "on"
+    establish_authenticated_session(
+        user_id=user.user_id,
+        email=user.email,
+        role=user.role,
+        remember=request.form.get("remember") == "on",
+    )
 
     return redirect(next_path or url_for(endpoint))
 

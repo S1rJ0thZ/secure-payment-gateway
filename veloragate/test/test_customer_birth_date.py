@@ -34,8 +34,8 @@ def main() -> None:
             birth_date=_years_ago(17).isoformat(),
             email="underage@example.test",
             phone_num="",
-            password="correct-horse-battery-staple",
-            confirm_password="correct-horse-battery-staple",
+            password="Correct-horse-battery-staple1!",
+            confirm_password="Correct-horse-battery-staple1!",
             accepted_terms=True,
         )
         assert not underage.success
@@ -47,8 +47,8 @@ def main() -> None:
             birth_date=birth_date.isoformat(),
             email="adult@example.test",
             phone_num="",
-            password="correct-horse-battery-staple",
-            confirm_password="correct-horse-battery-staple",
+            password="Correct-horse-battery-staple1!",
+            confirm_password="Correct-horse-battery-staple1!",
             accepted_terms=True,
         )
         assert adult.success, adult.message

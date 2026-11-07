@@ -53,8 +53,8 @@ class MerchantBusinessTypeTests(unittest.TestCase):
             business_type="religious",
             email="merchant@example.test",
             phone_num="",
-            password="correct-horse-battery-staple",
-            confirm_password="correct-horse-battery-staple",
+            password="Correct-horse-battery-staple1!",
+            confirm_password="Correct-horse-battery-staple1!",
         )
         self.assertFalse(result.success)
         self.assertEqual(result.message, "Select a valid business type.")

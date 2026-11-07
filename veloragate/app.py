@@ -72,6 +72,9 @@ def create_app() -> Flask:
         "SESSION_COOKIE_SECURE", _env_flag("RENDER")
     )
     app.config["SESSION_REFRESH_EACH_REQUEST"] = False
+    app.config["SESSION_IDLE_TIMEOUT_SECONDS"] = _positive_env_int(
+        "SESSION_IDLE_TIMEOUT_SECONDS", 1800
+    )
     app.config["LOGIN_RATE_LIMIT_ATTEMPTS"] = _positive_env_int(
         "LOGIN_RATE_LIMIT_ATTEMPTS", 5
     )

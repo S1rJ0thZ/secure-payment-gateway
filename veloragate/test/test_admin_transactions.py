@@ -79,6 +79,8 @@ class AdminTransactionTests(unittest.TestCase):
             browser_session["user_id"] = self.admin_id
             browser_session["role"] = "admin"
             browser_session["email"] = self.email
+            browser_session["_authenticated_at"] = datetime.now(UTC).timestamp()
+            browser_session["_last_activity_at"] = datetime.now(UTC).timestamp()
             browser_session["_csrf_token"] = "admin-transaction-csrf"
         return client
 

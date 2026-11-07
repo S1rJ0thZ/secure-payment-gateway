@@ -64,6 +64,8 @@ class AdminAccountTests(unittest.TestCase):
             browser_session["user_id"] = self.admin_id
             browser_session["role"] = "admin"
             browser_session["email"] = self.admin_email
+            browser_session["_authenticated_at"] = datetime.now(UTC).timestamp()
+            browser_session["_last_activity_at"] = datetime.now(UTC).timestamp()
             browser_session["_csrf_token"] = "admin-account-csrf"
         return client
 

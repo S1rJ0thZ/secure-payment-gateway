@@ -90,7 +90,7 @@ const VG = {
         const value = input.value;
         let score = 0;
         let strength = '';
-        let message = 'Enter at least 8 characters.';
+        let message = 'Use 8–128 characters with an uppercase letter, number and symbol.';
 
         if (value) {
           if (value.length < 8) {
@@ -102,7 +102,7 @@ const VG = {
             if (value.length >= 12) score += 1;
             if (/[a-z]/.test(value) && /[A-Z]/.test(value)) score += 1;
             if (/\d/.test(value)) score += 1;
-            if (/[^A-Za-z0-9]/.test(value)) score += 1;
+            if (/[^A-Za-z0-9\s]/.test(value)) score += 1;
 
             const levels = {
               1: ['weak', 'Weak — add uppercase letters, numbers and symbols.'],

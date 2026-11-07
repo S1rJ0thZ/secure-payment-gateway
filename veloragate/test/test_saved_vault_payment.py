@@ -171,6 +171,8 @@ def main() -> None:
             browser_session["user_id"] = customer_user.user_id
             browser_session["role"] = "customer"
             browser_session["email"] = customer_user.email
+            browser_session["_authenticated_at"] = datetime.now(UTC).timestamp()
+            browser_session["_last_activity_at"] = datetime.now(UTC).timestamp()
 
         recognised_login = client.get(
             "/login",
@@ -204,6 +206,8 @@ def main() -> None:
             logout_session["user_id"] = customer_user.user_id
             logout_session["role"] = "customer"
             logout_session["email"] = customer_user.email
+            logout_session["_authenticated_at"] = datetime.now(UTC).timestamp()
+            logout_session["_last_activity_at"] = datetime.now(UTC).timestamp()
             logout_session["_csrf_token"] = "checkout-sign-out-token"
         signed_out = logout_client.post(
             "/logout",

@@ -49,14 +49,14 @@ class PasswordChangeTests(unittest.TestCase):
         result = change_password(
             user_id=self.user_id,
             current_password="current-password",
-            new_password="replacement-password",
-            confirm_password="replacement-password",
+            new_password="Replacement-password1!",
+            confirm_password="Replacement-password1!",
             ip_address="127.0.0.1",
         )
 
         self.assertTrue(result.success)
         stored_hash = db.session.get(User, self.user_id).password_hash.encode("utf-8")
-        self.assertTrue(bcrypt.checkpw(b"replacement-password", stored_hash))
+        self.assertTrue(bcrypt.checkpw(b"Replacement-password1!", stored_hash))
         self.assertFalse(bcrypt.checkpw(b"current-password", stored_hash))
 
     def test_rejects_incorrect_current_password_without_changing_hash(self):
@@ -65,8 +65,8 @@ class PasswordChangeTests(unittest.TestCase):
         result = change_password(
             user_id=self.user_id,
             current_password="incorrect-password",
-            new_password="replacement-password",
-            confirm_password="replacement-password",
+            new_password="Replacement-password1!",
+            confirm_password="Replacement-password1!",
         )
 
         self.assertFalse(result.success)
@@ -75,6 +75,31 @@ class PasswordChangeTests(unittest.TestCase):
             db.session.get(User, self.user_id).password_hash,
             original_hash,
         )
+
+    def test_rejects_new_passwords_missing_required_character_classes(self):
+        original_hash = db.session.get(User, self.user_id).password_hash
+        invalid_passwords = {
+            "replacement-password1!": "uppercase letter",
+            "Replacement-password!": "digit",
+            "ReplacementPassword1": "special character",
+            "ReplacementPassword1 ": "special character",
+        }
+
+        for password, expected_error in invalid_passwords.items():
+            with self.subTest(password=password):
+                result = change_password(
+                    user_id=self.user_id,
+                    current_password="current-password",
+                    new_password=password,
+                    confirm_password=password,
+                )
+
+                self.assertFalse(result.success)
+                self.assertIn(expected_error, result.message)
+                self.assertEqual(
+                    db.session.get(User, self.user_id).password_hash,
+                    original_hash,
+                )
 
 
 if __name__ == "__main__":

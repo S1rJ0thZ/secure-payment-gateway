@@ -8,6 +8,7 @@ import bcrypt       # Change the password hashing algo (Better against offline d
 from control.acra_control import verify_acra_business
 from control.audit_log_control import record_audit_log
 from control.merchant_category_control import is_valid_merchant_business_type
+from control.password_policy import validate_password
 from database import db
 from entity.admin import Admin
 from entity.customer import Customer
@@ -222,10 +223,9 @@ def change_password(
 ) -> AccountResult:
     if not current_password or not new_password or not confirm_password:
         return AccountResult(False, "Complete all password fields.")
-    if len(new_password) < 8:
-        return AccountResult(False, "New password must be at least 8 characters long.")
-    if len(new_password) > 128:
-        return AccountResult(False, "New password must be 128 characters or fewer.")
+    password_error = validate_password(new_password, field_name="New password")
+    if password_error:
+        return AccountResult(False, password_error)
     if new_password != confirm_password:
         return AccountResult(False, "New passwords do not match.")
 

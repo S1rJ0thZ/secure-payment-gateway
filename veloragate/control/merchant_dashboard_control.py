@@ -78,7 +78,7 @@ def _parse_date_range(value: str) -> tuple[datetime | None, datetime | None]:
     )
 
 
-def _default_chart_range(now: datetime) -> tuple[datetime, datetime]:
+def _default_date_range(now: datetime) -> tuple[datetime, datetime]:
     current = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
     today = current.astimezone(SINGAPORE_TIME_ZONE).date()
     start = datetime.combine(today - timedelta(days=6), time.min, SINGAPORE_TIME_ZONE)
@@ -97,10 +97,10 @@ def load_merchant_dashboard(
 ) -> MerchantDashboardView:
     """Summarise only one merchant's transactions and daily chart activity."""
     selected_start, selected_end = _parse_date_range(date_range)
-    chart_start, chart_end = (
+    resolved_start, resolved_end = (
         (selected_start, selected_end)
         if selected_start is not None and selected_end is not None
-        else _default_chart_range(now or datetime.now(UTC))
+        else _default_date_range(now or datetime.now(UTC))
     )
     range_label = "Selected range" if selected_start is not None else "Last 7 days"
 
@@ -111,20 +111,19 @@ def load_merchant_dashboard(
             Transaction.created_at,
         )
         .where(Transaction.merchant_id == merchant_id)
-    )
-    if selected_start is not None and selected_end is not None:
-        statement = statement.where(
-            Transaction.created_at >= selected_start,
-            Transaction.created_at < selected_end,
+        .where(
+            Transaction.created_at >= resolved_start,
+            Transaction.created_at < resolved_end,
         )
+    )
     try:
         rows = db.session.execute(statement).all()
     except SQLAlchemyError:
         db.session.rollback()
         rows = []
 
-    start_day = utc_to_singapore(chart_start).date()
-    end_day = utc_to_singapore(chart_end - timedelta(microseconds=1)).date()
+    start_day = utc_to_singapore(resolved_start).date()
+    end_day = utc_to_singapore(resolved_end - timedelta(microseconds=1)).date()
     day_count = (end_day - start_day).days + 1
     days = [start_day + timedelta(days=offset) for offset in range(day_count)]
     daily_counts = {day: 0 for day in days}
@@ -143,7 +142,7 @@ def load_merchant_dashboard(
         elif status in IN_PROGRESS_STATUSES:
             in_progress += 1
 
-        if chart_start <= created_at < chart_end:
+        if resolved_start <= created_at < resolved_end:
             local_day = utc_to_singapore(created_at).date()
             if local_day in daily_counts:
                 daily_counts[local_day] += 1

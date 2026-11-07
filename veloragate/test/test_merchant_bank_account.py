@@ -2,6 +2,7 @@
 
 import os
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -107,6 +108,8 @@ class MerchantBankAccountTests(unittest.TestCase):
             browser_session["user_id"] = self.merchant_id
             browser_session["role"] = "merchant"
             browser_session["email"] = "merchant@settlement.test"
+            browser_session["_authenticated_at"] = time.time()
+            browser_session["_last_activity_at"] = time.time()
         response = client.get("/merchant?screen=settlement")
         html = response.get_data(as_text=True)
         self.assertEqual(response.status_code, 200)

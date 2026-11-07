@@ -1,10 +1,68 @@
 import hmac
 import secrets
+import time
 
-from flask import abort, request, session
+from flask import abort, current_app, request, session
 
 
 _CSRF_SESSION_KEY = "_csrf_token"
+_AUTHENTICATED_AT_SESSION_KEY = "_authenticated_at"
+_LAST_ACTIVITY_SESSION_KEY = "_last_activity_at"
+
+
+def establish_authenticated_session(
+    *, user_id: int, email: str, role: str, remember: bool
+) -> None:
+    """Start a browser login with explicit idle and absolute timestamps."""
+    now = time.time()
+    session.clear()
+    session.permanent = remember
+    session["user_id"] = user_id
+    session["email"] = email
+    session["role"] = role
+    session[_AUTHENTICATED_AT_SESSION_KEY] = now
+    session[_LAST_ACTIVITY_SESSION_KEY] = now
+
+
+def refresh_authenticated_session(*, now: float | None = None) -> str | None:
+    """Refresh an active login or clear it and return its expiry reason."""
+    if session.get("user_id") is None:
+        return None
+
+    current_time = time.time() if now is None else now
+    try:
+        authenticated_at = float(session[_AUTHENTICATED_AT_SESSION_KEY])
+        last_activity_at = float(session[_LAST_ACTIVITY_SESSION_KEY])
+    except (KeyError, TypeError, ValueError):
+        session.clear()
+        return "invalid"
+
+    # Reject impossible future timestamps instead of extending a signed-in
+    # session if a server clock or session payload is corrupted.
+    if authenticated_at > current_time + 60 or last_activity_at > current_time + 60:
+        session.clear()
+        return "invalid"
+
+    absolute_lifetime = current_app.permanent_session_lifetime.total_seconds()
+    if current_time - authenticated_at >= absolute_lifetime:
+        session.clear()
+        return "absolute"
+
+    idle_timeout = current_app.config["SESSION_IDLE_TIMEOUT_SECONDS"]
+    if current_time - last_activity_at >= idle_timeout:
+        session.clear()
+        return "idle"
+
+    session[_LAST_ACTIVITY_SESSION_KEY] = current_time
+    return None
+
+
+def session_timeout_message(reason: str) -> str:
+    if reason == "idle":
+        return "You were signed out due to inactivity. Please log in again."
+    if reason == "absolute":
+        return "Your session reached its 30-day limit. Please log in again."
+    return "Your session is no longer valid. Please log in again."
 
 
 def client_ip_address() -> str | None:

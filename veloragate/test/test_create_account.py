@@ -15,6 +15,7 @@ from werkzeug.security import generate_password_hash
 
 from app import app
 from control.otp_control import create_otp
+from control.password_policy import validate_password
 from control.registration_control import verify_registration_otp
 from database import db
 from entity.admin import Admin
@@ -57,11 +58,9 @@ def prompt_email() -> str:
 def prompt_password() -> str:
     while True:
         password = getpass("Password: ")
-        if len(password) < 8:
-            print("Password must contain at least 8 characters.")
-            continue
-        if len(password) > 128:
-            print("Password must contain no more than 128 characters.")
+        password_error = validate_password(password)
+        if password_error:
+            print(password_error)
             continue
         if password != getpass("Confirm password: "):
             print("Passwords do not match.")

@@ -101,6 +101,8 @@ class CustomerTransactionTests(unittest.TestCase):
             browser_session["user_id"] = self.customer_id
             browser_session["role"] = "customer"
             browser_session["email"] = self.email
+            browser_session["_authenticated_at"] = datetime.now(UTC).timestamp()
+            browser_session["_last_activity_at"] = datetime.now(UTC).timestamp()
         return client
 
     def test_query_is_newest_first_and_isolated_to_customer(self):

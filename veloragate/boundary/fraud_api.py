@@ -28,6 +28,7 @@ from __future__ import annotations
 from flask import Blueprint, Response, jsonify, request, session
 from sqlalchemy import select
 
+from boundary.security import refresh_authenticated_session
 from control import fraud_learning_control as learning
 from database import db
 from entity.fraud_learning import MerchantFraudProfile
@@ -269,6 +270,10 @@ def issue_embed_token():
     This one is a browser form on a session, so it stays CSRF protected.
     It must NOT be added to the exemption list in security.py.
     """
+    timeout_reason = refresh_authenticated_session()
+    if timeout_reason is not None:
+        return _api_error("session_expired", "Merchant session expired.", 401)
+
     merchant_id = session.get("user_id")
     if not merchant_id or session.get("role") != "merchant":
         return _api_error("unauthorized", "Merchant sign-in required.", 401)

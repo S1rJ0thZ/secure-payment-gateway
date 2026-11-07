@@ -35,7 +35,11 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.security import check_password_hash
 
 from boundary.login_boundary import role_required
-from boundary.security import client_ip_address
+from boundary.security import (
+    client_ip_address,
+    refresh_authenticated_session,
+    session_timeout_message,
+)
 from control.audit_log_control import record_audit_log
 from control.otp_control import create_otp, validate_otp
 from control.payment_control import (
@@ -126,13 +130,14 @@ def _merchant_from_credentials() -> Merchant | None:
 def _parse_amount(value) -> Decimal | None:
     try:
         amount = Decimal(str(value))
+        if (
+            not amount.is_finite()
+            or amount <= 0
+            or amount > Decimal("999999.99")
+            or amount != amount.quantize(Decimal("0.01"))
+        ):
+            return None
     except (InvalidOperation, TypeError, ValueError):
-        return None
-    if (
-        amount <= 0
-        or amount > Decimal("999999.99")
-        or amount != amount.quantize(Decimal("0.01"))
-    ):
         return None
     return amount
 
@@ -194,7 +199,12 @@ def create_payment_intent():
         return _api_error("invalid_payload", "A JSON request body is required.", 400)
 
     # Validate json input
-    order_reference = str(payload.get("order_reference", "")).strip()
+    raw_order_reference = payload.get("order_reference")
+    order_reference = (
+        raw_order_reference.strip()
+        if isinstance(raw_order_reference, str)
+        else ""
+    )
     currency = str(payload.get("currency", "SGD")).strip().upper()
     return_url = _valid_merchant_return_url(payload.get("return_url"))
     idempotency_key = request.headers.get("Idempotency-Key", "").strip()
@@ -287,6 +297,10 @@ def checkout(transaction_ref: str):
         abort(404)
     if transaction.status not in {"pending", "unknown", "requires_otp"} or transaction.checkout_expires_at < _utc_now():
         return render_template("payment_result.html", transaction=transaction, message="This payment link is no longer available."), 410
+
+    timeout_reason = refresh_authenticated_session()
+    if timeout_reason is not None:
+        flash(session_timeout_message(timeout_reason), "info")
 
     # Check from session token if user exists and retreive their record
     user_id = session.get("user_id")

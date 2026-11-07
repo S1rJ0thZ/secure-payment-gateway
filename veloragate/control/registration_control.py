@@ -13,6 +13,7 @@ from control.acra_control import verify_acra_business
 from control.audit_log_control import record_audit_log
 from control.merchant_category_control import is_valid_merchant_business_type
 from control.otp_control import validate_otp
+from control.password_policy import validate_password
 from database import db
 from entity.customer import Customer
 from entity.merchant import Merchant
@@ -76,10 +77,9 @@ def _validate_common(
         return "Enter a valid email address."
     if len(phone_num) > 20:
         return "Phone number must be 20 characters or fewer."
-    if len(password) < 8:
-        return "Password must be at least 8 characters long."
-    if len(password) > 128:
-        return "Password must be 128 characters or fewer."
+    password_error = validate_password(password)
+    if password_error:
+        return password_error
     if password != confirm_password:
         return "Passwords do not match."
     return None
