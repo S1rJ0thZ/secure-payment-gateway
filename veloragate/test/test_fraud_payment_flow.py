@@ -217,7 +217,7 @@ class FraudPaymentFlowTests(unittest.TestCase):
             },
         )
 
-    def test_fraud_model_receives_singapore_local_time(self):
+    def test_fraud_model_receives_shifted_singapore_time(self):
         transaction = self._transaction("SINGAPORE-TIME")
         utc_time = datetime(2026, 10, 6, 18, 30, 45)
 
@@ -232,9 +232,15 @@ class FraudPaymentFlowTests(unittest.TestCase):
 
         self.assertEqual(
             score_call.call_args.kwargs["timestamp"],
-            datetime(2026, 10, 7, 2, 30, 45),
+            datetime(2026, 10, 7, 14, 30, 45),
         )
         self.assertEqual(self.card.last_transaction_at, utc_time)
+        assessment = db.session.scalar(
+            db.select(FraudAssessment).where(
+                FraudAssessment.transaction_ref == transaction.transaction_ref
+            )
+        )
+        self.assertEqual(assessment.feature_snapshot["model_time_shift_hours"], 12)
 
     def test_otp_records_once_and_calls_network_only_after_verification(self):
         transaction = self._transaction("OTP")

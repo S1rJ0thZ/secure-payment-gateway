@@ -10,7 +10,7 @@ import os
 import secrets
 import base64
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -43,6 +43,7 @@ from entity.merchant_bank_account import MerchantBankAccount
 
 NO_PREVIOUS_TRANSACTION_SECONDS = -1.0
 SINGAPORE_TIME_ZONE = ZoneInfo("Asia/Singapore")
+FRAUD_MODEL_TIME_SHIFT_HOURS = 12
 
 
 def _utc_now_naive() -> datetime:
@@ -51,12 +52,17 @@ def _utc_now_naive() -> datetime:
 
 
 def _singapore_model_time(utc_time: datetime) -> datetime:
-    """Convert a UTC instant to naive Singapore local time for model features."""
+    """Convert a UTC instant to naive Singapore local time."""
     if utc_time.tzinfo is None:
         utc_time = utc_time.replace(tzinfo=UTC)
     else:
         utc_time = utc_time.astimezone(UTC)
     return utc_time.astimezone(SINGAPORE_TIME_ZONE).replace(tzinfo=None)
+
+
+def _shifted_fraud_model_time(singapore_time: datetime) -> datetime:
+    """Apply the presentation-only phase shift to the model timestamp."""
+    return singapore_time + timedelta(hours=FRAUD_MODEL_TIME_SHIFT_HOURS)
 
 
 def seconds_since_previous_card_transaction(
@@ -97,7 +103,8 @@ def _create_fraud_assessment(
         raise FraudModelError("The payment profiles required for scoring are missing.")
 
     transaction_time = _utc_now_naive()
-    model_time = _singapore_model_time(transaction_time)
+    singapore_time = _singapore_model_time(transaction_time)
+    model_time = _shifted_fraud_model_time(singapore_time)
     transaction_gap = seconds_since_previous_card_transaction(
         card, transaction_time=transaction_time
     )
@@ -105,20 +112,21 @@ def _create_fraud_assessment(
         timestamp=model_time,
         category=merchant.business_type,
         amount=transaction.amount,
-        customer_age=customer.age_on(model_time.date()),
+        customer_age=customer.age_on(singapore_time.date()),
         seconds_since_previous_transaction=transaction_gap,
     )
     rule_evaluation = evaluate_supplementary_rules(
         model_decision=result.decision,
         amount=transaction.amount,
         risk_score=result.risk_score,
-        transaction_time=model_time,
+        transaction_time=singapore_time,
         seconds_since_previous_transaction=transaction_gap,
     )
     feature_snapshot = dict(result.feature_snapshot)
     feature_snapshot.update(
         {
             "model_decision": result.decision,
+            "model_time_shift_hours": FRAUD_MODEL_TIME_SHIFT_HOURS,
             "supplementary_decision": rule_evaluation.decision,
             "supplementary_rules": list(rule_evaluation.triggered_rules),
         }
