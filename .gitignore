@@ -16,3 +16,4 @@ machine_learning/results/fraud_transaction_decisions.xlsx
 outputs/
 .vscode/
 
+/.refactor/

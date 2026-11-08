@@ -2,9 +2,9 @@
 
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.security import generate_password_hash
 
@@ -13,14 +13,19 @@ from database import db
 from entity.merchant import Merchant
 from entity.merchant_api_key import MerchantAPIKey
 from entity.merchant_bank_account import MerchantBankAccount
+from entity.user import User
+from utc_clock import utc_now
 
 
 DEFAULT_SCOPES = ["payments:create", "payments:read"]
 API_KEY_LIFETIME_DAYS = 90
+ROTATION_OVERLAP = timedelta(hours=24)
 
 
 @dataclass(frozen=True)
 class IssuedCredential:
+    """Hold an issued credential and its plaintext secret for one-time display."""
+
     key_id: int
     client_id: str
     client_secret: str
@@ -30,19 +35,18 @@ class IssuedCredential:
 
 @dataclass(frozen=True)
 class CredentialResult:
+    """Report the outcome of a credential management operation."""
+
     success: bool
     message: str
     credential: IssuedCredential | None = None
 
 
-def _utc_now() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
 def _new_credential(merchant_id: int) -> tuple[MerchantAPIKey, str]:
+    """Build an unsaved credential and return its one-time plaintext secret."""
     client_id = f"vg_test_client_{secrets.token_urlsafe(12)}"
     client_secret = f"vg_test_secret_{secrets.token_urlsafe(32)}"
-    expiry_time = _utc_now() + timedelta(days=API_KEY_LIFETIME_DAYS)
+    expiry_time = utc_now() + timedelta(days=API_KEY_LIFETIME_DAYS)
     record = MerchantAPIKey(
         merchant_id=merchant_id,
         client_id=client_id,
@@ -55,6 +59,7 @@ def _new_credential(merchant_id: int) -> tuple[MerchantAPIKey, str]:
 
 
 def _lock_merchant(merchant_id: int) -> Merchant | None:
+    """Lock the merchant row to serialize credential issuance and rotation."""
     return db.session.execute(
         select(Merchant)
         .where(Merchant.user_id == merchant_id)
@@ -63,6 +68,7 @@ def _lock_merchant(merchant_id: int) -> Merchant | None:
 
 
 def _issued_view(record: MerchantAPIKey, client_secret: str) -> IssuedCredential:
+    """Package the saved credential and plaintext secret for one-time display."""
     return IssuedCredential(
         key_id=record.key_id,
         client_id=record.client_id,
@@ -72,26 +78,10 @@ def _issued_view(record: MerchantAPIKey, client_secret: str) -> IssuedCredential
     )
 
 
-def _has_verified_settlement_account(merchant_id: int) -> bool:
-    return db.session.scalar(
-        select(MerchantBankAccount.merchant_bank_account_id).where(
-            MerchantBankAccount.merchant_id == merchant_id,
-            MerchantBankAccount.status == "verified",
-            MerchantBankAccount.is_default.is_(True),
-        )
-    ) is not None
-
-
 def list_credentials(merchant_id: int) -> list[MerchantAPIKey]:
     """Return this merchant's credentials, newest first."""
     try:
-        return list(
-            db.session.scalars(
-                select(MerchantAPIKey)
-                .where(MerchantAPIKey.merchant_id == merchant_id)
-                .order_by(MerchantAPIKey.key_id.desc())
-            )
-        )
+        return MerchantAPIKey.list_for_merchant(merchant_id)
     except SQLAlchemyError:
         db.session.rollback()
         return []
@@ -106,20 +96,14 @@ def issue_credential(
             db.session.rollback()
             return CredentialResult(False, "Merchant account could not be found.")
 
-        if not _has_verified_settlement_account(merchant_id):
+        if MerchantBankAccount.find_verified_default(merchant_id) is None:
             db.session.rollback()
             return CredentialResult(
                 False,
                 "Add and verify a settlement bank account before generating API credentials.",
             )
 
-        active_key = db.session.execute(
-            select(MerchantAPIKey.key_id).where(
-                MerchantAPIKey.merchant_id == merchant_id,
-                MerchantAPIKey.status == "active",
-            )
-        ).scalar_one_or_none()
-        if active_key is not None:
+        if MerchantAPIKey.list_usable_for_update(merchant_id):
             db.session.rollback()
             return CredentialResult(
                 False,
@@ -154,27 +138,31 @@ def issue_credential(
 def rotate_credential(
     merchant_id: int, *, ip_address: str | None = None
 ) -> CredentialResult:
-    """Revoke the active credential and issue a replacement."""
+    """Issue a replacement and limit the previous key's remaining lifetime."""
     try:
         if _lock_merchant(merchant_id) is None:
             db.session.rollback()
             return CredentialResult(False, "Merchant account could not be found.")
 
-        if not _has_verified_settlement_account(merchant_id):
+        if MerchantBankAccount.find_verified_default(merchant_id) is None:
             db.session.rollback()
             return CredentialResult(
                 False,
                 "Add and verify a settlement bank account before rotating API credentials.",
             )
 
-        db.session.execute(
-            update(MerchantAPIKey)
-            .where(
-                MerchantAPIKey.merchant_id == merchant_id,
-                MerchantAPIKey.status == "active",
+        usable_keys = MerchantAPIKey.list_usable_for_update(merchant_id)
+        if len(usable_keys) > 1:
+            db.session.rollback()
+            return CredentialResult(
+                False, "Wait for the previous credential to expire or revoke a key before rotating again."
             )
-            .values(status="revoked")
-        )
+
+        if usable_keys:
+            previous_key = usable_keys[0]
+            deadline = utc_now() + ROTATION_OVERLAP
+            if previous_key.expiry_time is None or deadline < previous_key.expiry_time:
+                previous_key.expiry_time = deadline
         record, client_secret = _new_credential(merchant_id)
         db.session.add(record)
         db.session.flush()
@@ -203,15 +191,12 @@ def revoke_credential(
 ) -> CredentialResult:
     """Revoke one credential owned by this merchant."""
     try:
-        record = db.session.execute(
-            select(MerchantAPIKey).where(
-                MerchantAPIKey.key_id == key_id,
-                MerchantAPIKey.merchant_id == merchant_id,
-            )
-        ).scalar_one_or_none()
+        record = MerchantAPIKey.find_owned(merchant_id, key_id)
         if record is None:
+            db.session.rollback()
             return CredentialResult(False, "API credential could not be found.")
         if record.status == "revoked":
+            db.session.rollback()
             return CredentialResult(False, "That API credential is already revoked.")
 
         client_id = record.client_id
@@ -233,7 +218,24 @@ def revoke_credential(
 
 
 
+def authenticate_credential(client_id: str, client_secret: str) -> Merchant | None:
+    """Authenticate an active merchant and record the key's last use."""
+    if not client_id or not client_secret:
+        return None
 
-# Validate API credentials and return access token
-def validate_credentials() -> bool:
-    return
+    try:
+        key = MerchantAPIKey.find_by_client_id(client_id)
+        if key is None or not key.authenticates(client_secret):
+            return None
+
+        merchant = db.session.get(Merchant, key.merchant_id)
+        user = db.session.get(User, key.merchant_id)
+        if merchant is None or user is None or user.account_status != "active":
+            return None
+
+        key.last_used_at = utc_now()
+        db.session.commit()
+        return merchant
+    except SQLAlchemyError:
+        db.session.rollback()
+        return None

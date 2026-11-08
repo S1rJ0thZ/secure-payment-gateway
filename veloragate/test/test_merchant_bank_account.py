@@ -4,6 +4,7 @@ import os
 import sys
 import time
 import unittest
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -23,12 +24,19 @@ os.environ["CARD_NETWORK_API_KEY"] = "test-network-api-key"
 os.environ["CARD_NETWORK_SIGNING_KEY"] = "test-network-signing-key"
 
 from app import create_app  # noqa: E402
-from control.merchant_api_control import issue_credential  # noqa: E402
+from boundary.payment_boundary import _merchant_from_credentials  # noqa: E402
+from control.merchant_api_control import (  # noqa: E402
+    issue_credential,
+    revoke_credential,
+    rotate_credential,
+)
 from control.merchant_bank_account_control import add_bank_account  # noqa: E402
 from database import db  # noqa: E402
 from entity.merchant import Merchant  # noqa: E402
+from entity.merchant_api_key import MerchantAPIKey  # noqa: E402
 from entity.merchant_bank_account import MerchantBankAccount  # noqa: E402
 from entity.user import User  # noqa: E402
+from utc_clock import utc_now  # noqa: E402
 
 
 class MerchantBankAccountTests(unittest.TestCase):
@@ -87,6 +95,61 @@ class MerchantBankAccountTests(unittest.TestCase):
         issued = issue_credential(self.merchant_id)
         self.assertTrue(issued.success, issued.message)
         self.assertTrue(issued.credential.client_secret.startswith("vg_test_secret_"))
+
+    def test_rotation_overlap_expiry_and_manual_revocation(self):
+        """Verify overlap, expiry, ownership, and manual revocation."""
+        def authenticates(credential):
+            """Check whether a request using the issued credential authenticates."""
+            with self.app.test_request_context(
+                headers={
+                    "X-Client-ID": credential.client_id,
+                    "X-Client-Secret": credential.client_secret,
+                }
+            ):
+                return _merchant_from_credentials() is not None
+
+        with patch(
+            "control.merchant_bank_account_control._verify_with_network",
+            return_value=(True, "SGD"),
+        ):
+            saved = add_bank_account(
+                self.merchant_id,
+                bank_code="BANKA",
+                account_number="A100000001",
+                account_holder_name="Alice Tan",
+            )
+        self.assertTrue(saved.success, saved.message)
+
+        original = issue_credential(self.merchant_id).credential
+        before_rotation = utc_now()
+        rotation = rotate_credential(self.merchant_id)
+        self.assertTrue(rotation.success, rotation.message)
+        replacement = rotation.credential
+        original_row = db.session.get(MerchantAPIKey, original.key_id)
+        self.assertGreaterEqual(original_row.expiry_time, before_rotation + timedelta(hours=24))
+        self.assertLessEqual(original_row.expiry_time, utc_now() + timedelta(hours=24))
+        self.assertFalse(revoke_credential(self.merchant_id + 1, original.key_id).success)
+        self.assertTrue(authenticates(original))
+        self.assertTrue(authenticates(replacement))
+        self.assertFalse(rotate_credential(self.merchant_id).success)
+        self.assertFalse(issue_credential(self.merchant_id).success)
+
+        original_row.expiry_time = utc_now() - timedelta(seconds=1)
+        earlier_expiry = utc_now() + timedelta(hours=1)
+        replacement_row = db.session.get(MerchantAPIKey, replacement.key_id)
+        replacement_row.expiry_time = earlier_expiry
+        db.session.commit()
+        self.assertEqual(original_row.effective_status, "expired")
+        self.assertFalse(authenticates(original))
+
+        next_rotation = rotate_credential(self.merchant_id)
+        self.assertTrue(next_rotation.success, next_rotation.message)
+        self.assertEqual(replacement_row.expiry_time, earlier_expiry)
+        self.assertTrue(authenticates(replacement))
+        self.assertTrue(revoke_credential(self.merchant_id, replacement.key_id).success)
+        self.assertEqual(replacement_row.effective_status, "revoked")
+        self.assertFalse(authenticates(replacement))
+        self.assertTrue(authenticates(next_rotation.credential))
 
     def test_failed_bank_match_is_not_saved(self):
         with patch(

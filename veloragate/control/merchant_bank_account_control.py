@@ -56,12 +56,16 @@ def tls_verify_for(url: str) -> bool | str:
 
 @dataclass(frozen=True)
 class BankAccountResult:
+    """Report the outcome of adding a settlement bank account."""
+
     success: bool
     message: str
     account: MerchantBankAccount | None = None
 
 
 def _cipher() -> Fernet:
+    """Load the configured Fernet cipher for settlement account encryption."""
+
     raw_key = os.getenv("BANK_ACCOUNT_VAULT_KEY", "").encode("ascii")
     if not raw_key:
         raise RuntimeError("BANK_ACCOUNT_VAULT_KEY is not configured.")
@@ -72,6 +76,8 @@ def _cipher() -> Fernet:
 
 
 def _fingerprint(bank_code: str, account_number: str) -> str:
+    """Compute a keyed fingerprint for a bank and account number."""
+
     secret = os.getenv("BANK_ACCOUNT_FINGERPRINT_KEY", "").encode("utf-8")
     if not secret:
         raise RuntimeError("BANK_ACCOUNT_FINGERPRINT_KEY is not configured.")
@@ -81,6 +87,8 @@ def _fingerprint(bank_code: str, account_number: str) -> str:
 
 
 def _canonical_signature(body: dict, secret: str) -> str:
+    """Sign a consistently serialized network response body."""
+
     encoded = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hmac.new(secret.encode(), encoded.encode(), hashlib.sha256).hexdigest()
 
@@ -88,6 +96,8 @@ def _canonical_signature(body: dict, secret: str) -> str:
 def _verify_with_network(
     *, bank_code: str, account_number: str, account_holder_name: str
 ) -> tuple[bool, str | None]:
+    """Verify the account through the card network and check the signed response."""
+
     url = os.getenv("CARD_NETWORK_API_URL", "").rstrip("/")
     api_key = os.getenv("CARD_NETWORK_API_KEY", "")
     signing_key = os.getenv("CARD_NETWORK_SIGNING_KEY", "")
@@ -132,6 +142,8 @@ def _verify_with_network(
 
 
 def list_bank_accounts(merchant_id: int) -> list[MerchantBankAccount]:
+    """List a merchant's settlement accounts with defaults first."""
+
     try:
         return list(
             db.session.scalars(
@@ -149,14 +161,9 @@ def list_bank_accounts(merchant_id: int) -> list[MerchantBankAccount]:
 
 
 def has_verified_bank_account(merchant_id: int) -> bool:
+    """Check whether the merchant has a verified default settlement account."""
     try:
-        return db.session.scalar(
-            select(MerchantBankAccount.merchant_bank_account_id).where(
-                MerchantBankAccount.merchant_id == merchant_id,
-                MerchantBankAccount.status == "verified",
-                MerchantBankAccount.is_default.is_(True),
-            )
-        ) is not None
+        return MerchantBankAccount.find_verified_default(merchant_id) is not None
     except SQLAlchemyError:
         db.session.rollback()
         return False

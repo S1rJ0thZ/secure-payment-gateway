@@ -86,10 +86,11 @@ def _render_portal(*, screen: str | None = None, revealed_credential=None):
         requested_screen if requested_screen in MERCHANT_SCREENS else "dashboard"
     )
     credentials = list_credentials(user.user_id)
-    active_credential = next(
-        (credential for credential in credentials if credential.status == "active"),
-        None,
-    )
+    usable_credentials = [
+        credential for credential in credentials if credential.effective_status == "active"
+    ]
+    active_credential = usable_credentials[0] if usable_credentials else None
+    overlapping_credentials = usable_credentials[1:]
     bank_accounts = list_bank_accounts(user.user_id)
     has_verified_settlement_account = has_verified_bank_account(user.user_id)
     transaction_search = request.args.get("transaction_search", "").strip()[:128]
@@ -133,6 +134,7 @@ def _render_portal(*, screen: str | None = None, revealed_credential=None):
             ),
             credentials=credentials,
             active_credential=active_credential,
+            overlapping_credentials=overlapping_credentials,
             revealed_credential=revealed_credential,
             bank_accounts=bank_accounts,
             supported_banks=SUPPORTED_BANKS,
