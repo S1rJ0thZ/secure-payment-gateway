@@ -1,11 +1,14 @@
 """Verified bank accounts that can receive a merchant's settlements."""
 
+from sqlalchemy import select
 from sqlalchemy.dialects.mysql import INTEGER
 
 from database import db
 
 
 class MerchantBankAccount(db.Model):
+    """Represent a merchant bank account used for settlements."""
+
     __tablename__ = "merchant_bank_accounts"
 
     merchant_bank_account_id = db.Column(
@@ -48,3 +51,17 @@ class MerchantBankAccount(db.Model):
             name="uq_merchant_bank_account",
         ),
     )
+
+    @classmethod
+    def find_verified_default(cls, merchant_id: int) -> "MerchantBankAccount | None":
+        """Return the verified default account with the highest ID, if any."""
+        return db.session.scalar(
+            select(cls)
+            .where(
+                cls.merchant_id == merchant_id,
+                cls.status == "verified",
+                cls.is_default.is_(True),
+            )
+            .order_by(cls.merchant_bank_account_id.desc())
+            .limit(1)
+        )

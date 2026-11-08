@@ -25,14 +25,13 @@
 """Merchant payment API and gateway-hosted card checkout."""
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
 
 from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, session, url_for
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from werkzeug.security import check_password_hash
 
 from boundary.login_boundary import role_required
 from boundary.security import (
@@ -40,6 +39,7 @@ from boundary.security import (
     refresh_authenticated_session,
     session_timeout_message,
 )
+from control.merchant_api_control import authenticate_credential
 from control.audit_log_control import record_audit_log
 from control.otp_control import create_otp, validate_otp
 from control.payment_control import (
@@ -53,7 +53,7 @@ from control.payment_control import (
 )
 from database import db
 from entity.merchant import Merchant
-from entity.merchant_api_key import MerchantAPIKey
+from utc_clock import utc_now
 from entity.otp import OTP
 from entity.transaction import Transaction
 from entity.user import User
@@ -65,10 +65,6 @@ CHECKOUT_LIFETIME_MINUTES = 30
 
 def _api_error(code: str, message: str, status: int):
     return jsonify({"error": code, "message": message}), status
-
-
-def _utc_now() -> datetime:
-    return datetime.now(UTC).replace(tzinfo=None)
 
 
 def _live_payment_request() -> bool:
@@ -88,43 +84,11 @@ def _live_payment_response(
 
 
 def _merchant_from_credentials() -> Merchant | None:
-    """Authenticate one server-to-server request using a hashed client secret."""
-    client_id = request.headers.get("X-Client-ID", "").strip()
-    client_secret = request.headers.get("X-Client-Secret", "")
-    if not client_id or not client_secret:
-        return None
-
-    try:
-        # Get the merchant's api key
-        key = db.session.scalar(
-            select(MerchantAPIKey).where(MerchantAPIKey.client_id == client_id)
-        )
-
-        # Check if key exists
-        if (
-            key is None
-            or key.status != "active"
-            or (key.expiry_time is not None and key.expiry_time < _utc_now())
-            or not check_password_hash(key.client_secret_hash, client_secret)
-        ):
-            return None
-
-        # Get merchant record based on api key
-        merchant = db.session.get(Merchant, key.merchant_id)
-        user = db.session.get(User, key.merchant_id)
-
-        # Sanity check + Check user is active
-        if merchant is None or user is None or user.account_status != "active":
-            return None
-
-        # Update the last used timing of the merchant api key
-        key.last_used_at = _utc_now()
-        db.session.commit()     # Commit only once to ensure atomicity 
-        return merchant
-    
-    except SQLAlchemyError:
-        db.session.rollback()   # Roll back in case of db failure
-        return None
+    """Authenticate the merchant using the request's credential headers."""
+    return authenticate_credential(
+        request.headers.get("X-Client-ID", "").strip(),
+        request.headers.get("X-Client-Secret", ""),
+    )
 
 
 def _parse_amount(value) -> Decimal | None:
@@ -258,7 +222,7 @@ def create_payment_intent():
             transaction_type="payment",
             status="pending",
             idempotency_key=idempotency_key,
-            checkout_expires_at=_utc_now() + timedelta(minutes=CHECKOUT_LIFETIME_MINUTES),
+            checkout_expires_at=utc_now() + timedelta(minutes=CHECKOUT_LIFETIME_MINUTES),
         )
         db.session.add(transaction)
         db.session.flush()      # Store the new record in current session first
@@ -290,12 +254,13 @@ def create_payment_intent():
 @payment_blueprint.get("/checkout/<transaction_ref>")
 def checkout(transaction_ref: str):
     # Get transaction record
+    """Render the checkout page for an available payment intent."""
     transaction = db.session.get(Transaction, transaction_ref)
 
     # Check transaction record's status (Is there a record? Is it still pending?, Has it expired?)
     if transaction is None:
         abort(404)
-    if transaction.status not in {"pending", "unknown", "requires_otp"} or transaction.checkout_expires_at < _utc_now():
+    if transaction.status not in {"pending", "unknown", "requires_otp"} or transaction.checkout_expires_at < utc_now():
         return render_template("payment_result.html", transaction=transaction, message="This payment link is no longer available."), 410
 
     timeout_reason = refresh_authenticated_session()
@@ -357,7 +322,7 @@ def confirm_payment_intent(transaction_ref: str):
     transaction = db.session.get(Transaction, transaction_ref)
     if transaction is None:
         abort(404)
-    if transaction.status not in {"pending", "unknown"} or transaction.checkout_expires_at < _utc_now():
+    if transaction.status not in {"pending", "unknown"} or transaction.checkout_expires_at < utc_now():
         return render_template("payment_result.html", transaction=transaction, message="This payment can no longer be confirmed."), 409
 
     # The browser submits only an opaque vault token. Ownership and active
@@ -510,10 +475,11 @@ def payment_result(transaction_ref: str):
 @payment_blueprint.route("/checkout/<transaction_ref>/otp", methods=["GET", "POST"])
 @role_required("customer")
 def verify_payment_otp(transaction_ref: str):
+    """Verify the customer's OTP and continue the payment."""
     transaction = db.session.get(Transaction, transaction_ref)
     if transaction is None or transaction.customer_id != session["user_id"]:
         abort(404)
-    if transaction.checkout_expires_at < _utc_now():
+    if transaction.checkout_expires_at < utc_now():
         transaction.status = "cancelled"
         transaction.failure_code = "checkout_expired"
         db.session.commit()
@@ -602,7 +568,7 @@ def leave_payment_otp(transaction_ref: str):
         abort(404)
     if (
         transaction.status != "requires_otp"
-        or transaction.checkout_expires_at < _utc_now()
+        or transaction.checkout_expires_at < utc_now()
     ):
         return redirect(url_for("payment.checkout", transaction_ref=transaction_ref))
 
@@ -642,12 +608,13 @@ def leave_payment_otp(transaction_ref: str):
 @payment_blueprint.post("/checkout/<transaction_ref>/otp/resend")
 @role_required("customer")
 def resend_payment_otp(transaction_ref: str):
+    """Issue a new OTP for the customer's pending payment challenge."""
     transaction = db.session.get(Transaction, transaction_ref)
     if (
         transaction is None
         or transaction.customer_id != session["user_id"]
         or transaction.status != "requires_otp"
-        or transaction.checkout_expires_at < _utc_now()
+        or transaction.checkout_expires_at < utc_now()
     ):
         abort(404)
     otp_created, message = create_otp(

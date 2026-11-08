@@ -501,13 +501,7 @@ def process_card_payment(
         if merchant_bank is not None and merchant_bank.merchant_id != transaction.merchant_id:
             merchant_bank = None
     else:
-        merchant_bank = db.session.scalar(
-            select(MerchantBankAccount).where(
-                MerchantBankAccount.merchant_id == transaction.merchant_id,
-                MerchantBankAccount.status == "verified",
-                MerchantBankAccount.is_default.is_(True),
-            ).order_by(MerchantBankAccount.merchant_bank_account_id.desc())
-        )
+        merchant_bank = MerchantBankAccount.find_verified_default(transaction.merchant_id)
     if merchant_bank is None:
         transaction.status = "blocked"
         transaction.failure_code = "merchant_account_unavailable"
