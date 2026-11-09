@@ -5,6 +5,7 @@ from pathlib import Path
 
 from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.serving import is_running_from_reloader
 
 from boundary.admin_boundary import admin_blueprint
 from boundary.customer_boundary import customer_blueprint
@@ -14,6 +15,8 @@ from boundary.login_boundary import login_blueprint
 from boundary.merchant_boundary import merchant_blueprint
 from boundary.payment_boundary import payment_blueprint
 from boundary.security import csrf_token, validate_csrf
+from control.fraud_model_asset_control import prepare_local_fraud_model
+from control.fraud_model_control import FraudModelError, load_fraud_model
 from control.login_rate_limit_control import LoginRateLimiter
 from database import init_database
 
@@ -107,9 +110,19 @@ app = create_app()
 
 
 if __name__ == "__main__":
+    debug = _env_flag("FLASK_DEBUG")
+    if not _env_flag("RENDER") and (not debug or is_running_from_reloader()):
+        try:
+            release_model = prepare_local_fraud_model()
+            if release_model is not None:
+                os.environ["FRAUD_MODEL_PATH"] = str(release_model)
+                load_fraud_model()
+        except (FraudModelError, OSError) as exc:
+            raise SystemExit(f"Fraud model startup failed: {exc}") from None
+
     app.run(
         host="0.0.0.0",
         port=int(os.getenv("VELORAGATE_PORT", "5000")),
         ssl_context=_tls_context(),
-        debug=_env_flag("FLASK_DEBUG"),
+        debug=debug,
     )

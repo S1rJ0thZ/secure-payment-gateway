@@ -61,6 +61,15 @@ To start all six local services together instead, run:
 
 Press `Ctrl+C` in that terminal to stop every service.
 
+To use the same fraud model as Render locally, set `FRAUD_MODEL_ASSET_URL` and
+`FRAUD_MODEL_SHA256` in `veloragate/.env` to the gateway's configured release
+asset API URL and checksum. Set `GITHUB_MODEL_TOKEN` to your own token with
+read access to the model repository's Contents. Both local start commands
+verify the release bundle before serving requests. The gateway caches it by
+checksum in `machine_learning/models/`, so later starts can reuse it without
+contacting GitHub. When an asset URL is set, the release bundle takes priority
+over `FRAUD_MODEL_PATH`. Leave the URL unset to use your own local bundle.
+
 Open https://veloragate.test:5000 after completing the local TLS setup in
 `certificates/README.md`.
 
