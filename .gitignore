@@ -10,6 +10,7 @@ instance/
 certificates/local/
 simulated_bank/env.txt
 *.joblib
+/machine_learning/models/*.part
 machine_learning/data/fraudTest.csv
 machine_learning/data/fraudTrain.csv
 machine_learning/results/fraud_transaction_decisions.xlsx
