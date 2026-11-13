@@ -4,6 +4,14 @@
 
 document.documentElement.classList.remove('no-js');
 
+// A browser may restore a portal from its back/forward cache without making a
+// request. Force a server-side session check before showing that restored page.
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted && document.body?.classList.contains('app-body')) {
+    window.location.reload();
+  }
+});
+
 const VG = {
   charts: new Map(),
   lenis: null,

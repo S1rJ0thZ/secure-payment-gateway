@@ -17,6 +17,7 @@ from flask import (
 from boundary.security import (
     client_ip_address,
     establish_authenticated_session,
+    prevent_authenticated_page_caching,
     refresh_authenticated_session,
     session_timeout_message,
 )
@@ -133,7 +134,8 @@ def role_required(required_role: str):
             # Keep non-authoritative session display data synchronized with the DB.
             session["role"] = user.role
             session["email"] = user.email
-            return view(*args, **kwargs)
+            response = make_response(view(*args, **kwargs))
+            return prevent_authenticated_page_caching(response)
 
         return wrapped_view
 

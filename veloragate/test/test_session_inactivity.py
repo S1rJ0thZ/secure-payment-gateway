@@ -125,6 +125,32 @@ class SessionInactivityTests(unittest.TestCase):
                 browser_session["_last_activity_at"], previous_activity
             )
 
+    def test_logout_prevents_protected_page_from_being_restored(self):
+        client, _ = self._login(remember=False)
+
+        portal_response = client.get("/customer")
+
+        self.assertEqual(portal_response.status_code, 200)
+        self.assertEqual(
+            portal_response.headers["Cache-Control"],
+            "no-store, no-cache, private, max-age=0",
+        )
+        self.assertEqual(portal_response.headers["Pragma"], "no-cache")
+        self.assertEqual(portal_response.headers["Expires"], "0")
+
+        with client.session_transaction() as browser_session:
+            csrf_token = browser_session["_csrf_token"]
+        logout_response = client.post(
+            "/logout", data={"_csrf_token": csrf_token}
+        )
+
+        self.assertEqual(logout_response.status_code, 302)
+        back_navigation_response = client.get("/customer")
+        self.assertEqual(back_navigation_response.status_code, 302)
+        self.assertTrue(
+            back_navigation_response.headers["Location"].endswith("/login")
+        )
+
     def test_thirty_day_absolute_limit_is_separate_from_idle_timeout(self):
         client, _ = self._login(remember=True)
         with client.session_transaction() as browser_session:

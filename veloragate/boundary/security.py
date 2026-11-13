@@ -2,12 +2,20 @@ import hmac
 import secrets
 import time
 
-from flask import abort, current_app, request, session
+from flask import Response, abort, current_app, request, session
 
 
 _CSRF_SESSION_KEY = "_csrf_token"
 _AUTHENTICATED_AT_SESSION_KEY = "_authenticated_at"
 _LAST_ACTIVITY_SESSION_KEY = "_last_activity_at"
+
+
+def prevent_authenticated_page_caching(response: Response) -> Response:
+    """Keep protected content out of browser and intermediary caches."""
+    response.headers["Cache-Control"] = "no-store, no-cache, private, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return response
 
 
 def establish_authenticated_session(
