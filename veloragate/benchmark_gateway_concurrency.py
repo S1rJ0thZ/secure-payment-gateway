@@ -188,6 +188,7 @@ def prepare_demo_context(customer_email: str | None) -> DemoContext:
         db.session.commit()
 
         csrf_token = uuid.uuid4().hex
+        authenticated_at = time.time()
         serializer = gateway_app.session_interface.get_signing_serializer(gateway_app)
         if serializer is None:
             raise RuntimeError("VeloraGate's session signer is unavailable.")
@@ -196,6 +197,8 @@ def prepare_demo_context(customer_email: str | None) -> DemoContext:
                 "user_id": user.user_id,
                 "email": user.email,
                 "role": "customer",
+                "_authenticated_at": authenticated_at,
+                "_last_activity_at": authenticated_at,
                 "_csrf_token": csrf_token,
                 "_permanent": False,
             }
