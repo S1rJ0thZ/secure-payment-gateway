@@ -8,6 +8,7 @@ instance/
 .DS_Store
 *.key
 certificates/local/
+certificates/db-certs
 simulated_bank/env.txt
 /machine_learning/models/*.part
 machine_learning/data/fraudTest.csv
