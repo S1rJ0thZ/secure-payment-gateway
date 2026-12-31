@@ -25,6 +25,8 @@ from datetime import date
 from getpass import GetPassWarning, getpass
 import warnings
 
+from sqlalchemy.exc import SQLAlchemyError
+
 # import click
 # from faker import Faker
 
@@ -160,7 +162,8 @@ def main():
         })
     )
 
-    # One app context for creating and seeding the database
+    # One app context for creating and seeding the database 
+    # Second app context not required due to lazy loading (Only connect when interacting with db)
     with app.app_context():
         url = db.engine.url
         if url.get_backend_name() != "mysql" or url.database != DEFAULT_DATABASE_NAME:
@@ -240,24 +243,30 @@ def main():
 if __name__ == '__main__':
     try:
         main()
+
     except ImportError as error:
         raise SystemExit(f"Could not import {error.name or 'a module'}. Install requirements.txt in the project environment.") from None
+    
     except GetPassWarning:
         raise SystemExit("Run setup in an interactive terminal with hidden password input.") from None
+   
     except (EOFError, KeyboardInterrupt):
         raise SystemExit("Seed cancelled.") from None
+    
     except FileNotFoundError:
         raise SystemExit("A configured file was not found. Check DB_SSL_CA in veloragate/.env.") from None
+    
     except ValueError:
         raise SystemExit("A connection setting is invalid. Check DATABASE_URL or the DB_* settings.") from None
+    
     except RuntimeError as error:
         raise SystemExit(f"Seed stopped: {error}") from None
+    
     except Exception as error:
         # Avoid printing SQLAlchemy errors that may contain connection or row values.
-        from sqlalchemy.exc import SQLAlchemyError
-
         if not isinstance(error, SQLAlchemyError):
             raise
+
         arguments = getattr(getattr(error, "orig", None), "args", ())
         detail = f" (MySQL error {arguments[0]})" if arguments and isinstance(arguments[0], int) else ""
         raise SystemExit(f"Database setup failed{detail}. Check the connection settings and schema permissions.") from None
