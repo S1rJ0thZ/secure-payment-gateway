@@ -30,6 +30,15 @@ DEMO_CARDS = {
 NETWORK_DATABASE_NAME = "card_network"
 
 
+def _get_ca_path(path):
+    if Path(path).is_absolute():
+        ca_path = Path(path)
+    else:
+        ca_path = Path(__file__).resolve().parent / path    # Relative from veloragate folder
+
+    return ca_path.resolve(strict=True)
+
+
 def _mysql_engine_options(ssl_ca=None):
     tls = {"check_hostname": False}
     if ssl_ca:
@@ -48,6 +57,8 @@ def _mysql_engine_options(ssl_ca=None):
 
 def _gateway_mysql_url():
     gateway = dotenv_values(ROOT / "veloragate/.env")
+    ssl_ca = _get_ca_path(gateway.get("DB_SSL_CA"))
+
     configured = gateway.get("DATABASE_URL")
     if configured:
         if configured.startswith("mysql://"):
@@ -55,23 +66,24 @@ def _gateway_mysql_url():
         url = make_url(configured)
         if not url.drivername.startswith("mysql"):
             raise RuntimeError("VeloraGate DATABASE_URL is not a MySQL database.")
-        return url, gateway.get("AIVEN_DB_SSL_CA")
+        return url, str(ssl_ca)
 
-    password = gateway.get("AIVEN_DB_PASSWORD")
+    password = gateway.get("DB_PASSWORD")
     if not password:
-        raise RuntimeError("VeloraGate's AIVEN_DB_PASSWORD is not configured.")
+        raise RuntimeError("VeloraGate's DB_PASSWORD is not configured.")
+    
     return URL.create(
         "mysql+pymysql",
-        username=gateway.get("AIVEN_DB_USER", "avnadmin"),
+        username=gateway.get("DB_USERNAME"),
         password=password,
-        host=gateway.get("AIVEN_DB_HOST"),
-        port=int(gateway.get("AIVEN_DB_PORT", "3306")),
-    ), gateway.get("AIVEN_DB_SSL_CA")
+        host=gateway.get("DB_HOST"),
+        port=int(gateway.get("DB_PORT")),
+    ), str(ssl_ca)
 
 
-def prepare_network_database():
+def prepare_network_database(original_db_name=None):
     admin_url, ssl_ca = _gateway_mysql_url()
-    admin_url = admin_url.set(database=None)
+    admin_url = admin_url.set(database=original_db_name)
     engine = create_engine(admin_url, **_mysql_engine_options(ssl_ca))
     try:
         with engine.begin() as connection:
@@ -82,12 +94,14 @@ def prepare_network_database():
     finally:
         engine.dispose()
 
+    # Set the DB connection URL to point to new database and test connection
     target_url = admin_url.set(database=NETWORK_DATABASE_NAME)
     journal = RoutingJournal(target_url, ssl_ca=ssl_ca)
     journal.dispose()
 
+    # Change the .env values to correct database connection (URL and CA)
     network_path = ROOT / "card_network/.env"
-    network_path.touch(exist_ok=True)
+    network_path.touch(exist_ok=True)       # Create .env if not already exists
     set_key(
         network_path,
         "CARD_NETWORK_DATABASE_URL",
@@ -144,7 +158,7 @@ def configure_env():
             name.startswith(f"BANK_{letter}_") for letter in "ABC"
         ):
             unset_key(gateway_path, name)
-    print("Network and gateway configuration saved. Secret values are hidden.")
+    print("Networknd gateway configuration saved. Secret values are hidden.")
 
 
 def bank_engine(letter):
@@ -200,6 +214,9 @@ def main():
     parser.add_argument("--configure-env", action="store_true")
     parser.add_argument("--prepare-banks", action="store_true")
     parser.add_argument("--prepare-network-db", action="store_true")
+    parser.add_argument("--original-db-name")           # Used if original db requires database name for connection
+
+    # Get the argument values
     args = parser.parse_args()
     if not args.configure_env and not args.prepare_banks and not args.prepare_network_db:
         parser.error(
@@ -208,7 +225,7 @@ def main():
     if args.configure_env:
         configure_env()
     if args.prepare_network_db:
-        prepare_network_database()
+        prepare_network_database(args.original_db_name)
     if args.prepare_banks:
         prepare_banks()
 

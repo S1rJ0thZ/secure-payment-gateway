@@ -106,10 +106,14 @@ def create_app() -> Flask:
     return app
 
 
+
+
+# Define global application variable (For production servers)
 app = create_app()
 
 
-if __name__ == "__main__":
+# App run logic
+def main():
     debug = _env_flag("FLASK_DEBUG")
     if not _env_flag("RENDER") and (not debug or is_running_from_reloader()):
         try:
@@ -126,3 +130,7 @@ if __name__ == "__main__":
         ssl_context=_tls_context(),
         debug=debug,
     )
+
+
+if __name__ == "__main__":
+    main()
